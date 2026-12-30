@@ -13,11 +13,43 @@ function script(id) {
 const textContent = script("app-data");
 const defaults = JSON.parse(textContent);
 const document = { getElementById: id => id === "app-data" ? { textContent } : null };
-const { normalizeCalendar, safeUrl, scheduleConflict, reschedule, shiftCalendar, postLabels, needsWork, flairFor } = runInNewContext(
-  script("calendar-core") + "\n;({ normalizeCalendar, safeUrl, scheduleConflict, reschedule, shiftCalendar, postLabels, needsWork, flairFor })",
+const { normalizeCalendar, safeUrl, scheduleConflict, reschedule, shiftCalendar, postLabels, needsWork, flairFor, markAnchors, restoreAnchors } = runInNewContext(
+  script("calendar-core") + "\n;({ normalizeCalendar, safeUrl, scheduleConflict, reschedule, shiftCalendar, postLabels, needsWork, flairFor, markAnchors, restoreAnchors })",
   { document, URL, structuredClone }
 );
 const normalize = value => structuredClone(normalizeCalendar(value));
+
+test("云端顺延后，访客的本机已发标记跟着原稿移动，旧日期上的新稿不继承", () => {
+  const sent = markAnchors(defaults,{"2027-01-04":1},false);
+  const {calendar} = shiftCalendar(defaults,"2027-01-04","2027-02-28");
+  const next = structuredClone(restoreAnchors(calendar,sent,false));
+  assert.deepEqual(next,{"2027-01-11":1});
+  assert.deepEqual(structuredClone(restoreAnchors(defaults,sent,false)),{"2027-01-04":1});
+  const moved = calendar.days.find(d => d.date === "2027-01-11");
+  moved.title = "新标题";
+  assert.equal(restoreAnchors(calendar,sent,false)["2027-01-11"],1);
+  moved.url = "https://example.com/another";
+  assert.deepEqual(structuredClone(restoreAnchors(calendar,sent,false)),{});
+});
+
+test("云端变更没有链接的稿件时，通过项目、板块和标题识别本机已发标记", () => {
+  const sample = normalize(defaults);
+  const d = sample.days.find(d => d.status !== "留白");
+  d.url = "";
+  const marks = markAnchors(sample,{[d.date]:1},false);
+  assert.equal(restoreAnchors(sample,marks,false)[d.date],1);
+  d.title += "（其他主题）";
+  assert.equal(restoreAnchors(sample,marks,false)[d.date],undefined);
+});
+
+test("本机整周完成标记按周的基准日移动，不写入云端排期", () => {
+  const week = markAnchors(defaults,{2:1},true);
+  const result = shiftCalendar(defaults,"2027-01-03","2027-02-27");
+  const found = restoreAnchors(result.calendar,week,true);
+  assert.equal(found[result.weekMap.get(2)],1);
+  assert.equal(Object.hasOwn(result.calendar,"finished"),false);
+  assert.deepEqual(structuredClone(restoreAnchors(defaults,week,true)),{2:1});
+});
 
 test("默认日历完整往返，每周的日期和项目不重复", () => {
   const data = normalize(defaults);

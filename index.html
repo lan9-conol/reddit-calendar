@@ -62,6 +62,26 @@ nav button{height:100%;position:relative;font-weight:550;color:var(--muted);font
 nav button[aria-current]{color:var(--brand);font-weight:650}
 nav button[aria-current]::after{content:"";height:3px;background:var(--accent);position:absolute;inset:auto 3px 0;border-radius:3px 3px 0 0}
 .actions{gap:10px;margin-left:auto}
+#cloudBtn{display:flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap;margin-right:6px;color:var(--muted);padding:7px 2px}
+#cloudBtn[data-tone=ok]{color:#277052}
+#cloudBtn[data-tone=warn]{color:var(--brand)}
+#cloudBtn:hover{color:var(--accent)}
+#cloudStrip{display:flex;align-items:center;gap:12px;justify-content:space-between;margin:14px 0 6px;padding:10px 16px;background:#fff8eb;color:#804708;border:1px solid #efd4ae;border-radius:10px;font-size:13px}
+#cloudStrip button{white-space:nowrap}
+#cloudDialog{width:min(505px,94%)}
+#cloudDialog h2{gap:9px}
+#cloudDialog .icon{color:var(--brand)}
+#cloudDialog .cloud-info{background:var(--soft);padding:13px 15px;border:1px solid var(--line);border-radius:11px;margin:16px 0}
+.cloud-info div{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.cloud-info p{margin:4px 0 0}
+#cloudDialog ol{padding-left:20px;font-size:13px;line-height:1.65}
+#cloudDialog a{text-decoration:underline;text-underline-offset:3px}
+#cloudDialog .remember{display:flex;gap:7px;align-items:center}
+#cloudForm,#cloudDraftPanel{padding-top:14px;margin-top:14px;border-top:1px solid var(--line)}
+#cloudDraftPanel p{margin:5px 0}
+#cloudDraftPanel .bottom-actions{margin-top:10px}
+#cloudDialog .bottom-actions{gap:12px}
+@media(max-width:1050px){#cloudBtn span{display:none}#cloudBtn{margin-right:0}}
 #settings{margin-right:-7px}
 #settings .icon{width:22px;height:22px}
 .panel{border:1px solid var(--line);border-radius:var(--radius);background:white}
@@ -467,6 +487,7 @@ dialog select{appearance:auto}
       <button data-page="parked">暂缓发布</button>
     </nav>
     <div class="actions">
+      <button id="cloudBtn" type="button" hidden aria-haspopup="dialog" aria-label="云端同步" title="云端同步"><i data-icon="cloud"></i><span id="cloudLabel" aria-live="polite">正在连接</span></button>
       <button class="btn" id="shareBtn" aria-label="分享排期"><i data-icon="share"></i><span>分享</span></button>
       <button class="btn primary" id="addPost"><i data-icon="plus"></i>新增排期</button>
       <button class="icon-btn" id="settings" aria-label="数据管理" title="数据管理"><i data-icon="more"></i></button>
@@ -476,6 +497,7 @@ dialog select{appearance:auto}
 
 <main class="wrap">
   <div id="notice" role="status" hidden></div>
+  <div id="cloudStrip" hidden><span id="cloudMessage" role="status"></span><button type="button" class="text-btn" id="cloudAction">查看详情</button></div>
   <section class="banner">
     <div class="intro">
       <div class="title-line"><h1 id="heading">发帖日历</h1><span id="weekBadge"></span></div>
@@ -555,6 +577,7 @@ dialog select{appearance:auto}
       <button type="button" class="icon-btn" data-close aria-label="关闭"><i data-icon="close"></i></button>
     </div>
     <p id="rangeCurrent" class="muted"></p>
+    <p id="rangeSync" class="muted" hidden></p>
     <div class="range-inputs">
       <label>开始日期<input required id="rangeStart" type="date" min="0001-01-01" max="9999-12-31"></label>
       <span>至</span>
@@ -630,7 +653,8 @@ dialog select{appearance:auto}
   <button class="text-btn" id="manageRange" type="button" data-range aria-haspopup="dialog"><i data-icon="calendar"></i>调整排期日期</button>
   <label class="compact-option"><input type="checkbox" id="compactMode"> 紧凑视图</label>
   <label>编辑者<input id="editorName" maxlength="20" placeholder="你的名字"></label>
-  <p class="muted">修改只保存在当前浏览器。导入会替换本机排期和待办，请先导出备份。已发布和整周划掉的标记仅在本机显示。</p>
+  <p class="muted" id="saveHint">修改只保存在当前浏览器。导入会替换本机排期和待办，请先导出备份。已发布和整周划掉的标记仅在本机显示。</p>
+  <button class="text-btn" id="previousDraft" hidden>导出上一份本机草稿</button>
   <div class="file-actions">
     <button class="btn" id="expJson"><i data-icon="download"></i>导出 JSON</button>
     <button class="btn" id="impJson"><i data-icon="upload"></i>导入 JSON</button>
@@ -640,9 +664,46 @@ dialog select{appearance:auto}
   <input type="file" id="impFile" accept="application/json,.json" hidden>
   <p id="dataError" role="alert" hidden></p>
 </dialog>
+<dialog id="cloudDialog" aria-labelledby="cloudTitle">
+  <div class="dialog-head"><h2 id="cloudTitle"><i data-icon="cloud"></i>云端同步</h2><button type="button" class="icon-btn" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
+  <div class="cloud-info">
+    <div><strong id="cloudStatus"></strong><button type="button" id="cloudReload" class="text-btn">重新读取</button></div>
+    <p id="cloudDetails" class="muted"></p>
+  </div>
+  <p class="muted">从 Conol 的固定链接打开即可查看最新排期，无需登录。排期、稿件、备注、原稿链接和每周编辑待办会保存在公开的 GitHub 仓库中。请勿填写私密信息。</p>
+  <p role="alert" id="cloudError" hidden></p>
+  <section id="cloudDraftPanel" hidden>
+    <strong id="draftTitle">本机草稿</strong>
+    <p class="muted" id="draftDetails"></p>
+    <div class="bottom-actions">
+      <button type="button" class="text-btn" id="draftExport">导出草稿</button>
+      <button type="button" class="btn" id="draftRestore">查看草稿</button>
+      <button type="button" class="btn primary" id="cloudSend">同步当前排期</button>
+    </div>
+  </section>
+  <form id="cloudForm" method="dialog" autocomplete="off">
+    <h3>在这台设备开启自动同步</h3>
+    <ol>
+      <li>以 <b>lan9-conol</b> 登录，<a href="https://github.com/settings/personal-access-tokens/new?name=Reddit+Calendar&amp;target_name=lan9-conol&amp;expires_in=90&amp;contents=write" target="_blank" rel="noopener noreferrer">创建 GitHub 细粒度令牌 ↗</a>。</li>
+      <li>选择 <b>Only select repositories</b>，仅勾选 <b>reddit-calendar</b>。确认 <b>Contents</b> 为 <b>Read and write</b>，保留默认的 Metadata 只读权限。</li>
+      <li>点击 <b>Generate token</b>，将令牌粘贴到下方。请勿发给其他人。</li>
+    </ol>
+    <input type="text" id="cloudUser" value="lan9-conol" readonly hidden autocomplete="username">
+    <label>工作账号令牌<input id="cloudToken" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" required></label>
+    <label class="remember" id="cloudRememberRow" hidden><input type="checkbox" id="cloudRemember">使用浏览器密码管理器记住授权</label>
+    <p class="muted" id="tokenHint">令牌仅用于直接访问 GitHub，关闭页面后需重新授权。</p>
+    <div class="bottom-actions"><button type="button" class="text-btn" data-close>仅在本机编辑</button><button class="btn primary" id="cloudConnect" type="submit">开启自动同步</button></div>
+  </form>
+  <p id="cloudFrameNotice" class="muted" hidden>请在<a href="https://lan9-conol.github.io/reddit-calendar/" target="_blank" rel="noopener noreferrer">浏览器独立窗口</a>中开启自动同步。</p>
+  <div class="bottom-actions" id="cloudEditor" hidden>
+    <button class="text-btn" type="button" id="cloudLogout">断开自动同步</button>
+    <button class="btn primary" data-close type="button">完成</button>
+  </div>
+</dialog>
 <dialog id="shareDialog" aria-labelledby="shareTitle">
   <div class="dialog-head"><h2 id="shareTitle">分享排期</h2><button class="icon-btn" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
-  <p>链接包含当前排期、原稿链接和待办。对方可以继续编辑，之后的修改不会自动同步。请只发给协作者。</p>
+  <div class="switch" id="shareModes" hidden><button id="linkLive" aria-pressed="true">固定链接</button><button id="linkSnapshot" aria-pressed="false">当前快照</button></div>
+  <p id="shareText">链接包含当前排期、原稿链接和待办。对方可以继续编辑，之后的修改不会自动同步。请只发给协作者。</p>
   <input id="shareOut" aria-label="分享链接" readonly>
   <div class="bottom-actions"><span id="shareHint" role="status"></span><button class="btn primary" id="copyShare">复制链接</button></div>
 </dialog>
@@ -764,6 +825,39 @@ function shiftTaskText(text, dates) {
       const md = dates.get(m + "-" + d);
       return md ? prefix + md.replace("-",sep) : match;
     });
+}
+// A local check mark belongs to a particular post, not to whichever post is
+// scheduled on that date after another device has shifted the calendar.
+function markAnchors(calendar, marks, weekly) {
+  const result = {};
+  for (const [id,value] of Object.entries(marks)) {
+    if (!value) continue;
+    if (weekly) {
+      const week = calendar.weeks.find(w => w.n === +id);
+      const anchor = week?.anchor || calendar.days.find(d => d.week === +id)?.date;
+      if (anchor) result[id] = ["week",dateNumber(anchor) - dateNumber(calendar.days[0].date)];
+    } else {
+      const post = calendar.days.find(d => d.date === id && d.status !== "留白");
+      if (post) result[id] = ["post",post.product,post.sub,post.url || [post.title,post.short]];
+    }
+    if (!result[id] && /^(?:\d{4}-\d{2}-\d{2}|\d+)$/.test(id)) result[id] = 1;
+  }
+  return result;
+}
+function restoreAnchors(calendar, anchors, weekly) {
+  const out = {};
+  for (const [id,value] of Object.entries(anchors)) {
+    if (weekly && value?.[0] === "week") {
+      const day = calendar.days.find(d => dateNumber(d.date) - dateNumber(calendar.days[0].date) === value[1]);
+      if (day) out[day.week] = 1;
+    } else if (!weekly && value?.[0] === "post") {
+      const candidates = calendar.days.filter(d => d.status !== "留白" && d.product === value[1] &&
+        d.sub === value[2] && JSON.stringify(d.url || [d.title,d.short]) === JSON.stringify(value[3]));
+      const post = candidates.length === 1 ? candidates[0] : candidates.find(d => d.date === id);
+      if (post) out[post.date] = 1;
+    } else if (value === 1 && (weekly ? /^\d+$/.test(id) : /^\d{4}-\d{2}-\d{2}$/.test(id))) out[id] = 1;
+  }
+  return out;
 }
 function shiftCalendar(source, startISO, endISO, done = {}, finished = {}) {
   const start = dateNumber(startISO), end = dateNumber(endISO);
@@ -964,11 +1058,195 @@ function normalizeCalendar(input) {
   return data;
 }
 </script>
+<script id="cloud-transport">
+function createCalendarRemote(fetcher = fetch) {
+  const repo = "/repos/lan9-conol/reddit-calendar";
+  const file = repo + "/contents/schedule.json", branch = "calendar-data";
+  const mirror = "https://raw.githubusercontent.com/lan9-conol/reddit-calendar/calendar-data/schedule.json";
+  const maxBytes = 1_000_000;
+  const validSha = sha => typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha);
+  class RemoteError extends Error {}
+  function fail(code, message) {
+    throw Object.assign(new RemoteError(message), { code });
+  }
+  function checkToken(token) {
+    if (typeof token !== "string" || !/^github_pat_[A-Za-z0-9_]+$/.test(token))
+      fail("auth", "请使用工作账号的 GitHub 细粒度令牌。");
+  }
+  async function fetchResponse(url, options, parse) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetcher(url, {
+        ...options, cache: "no-store", redirect: "error", credentials: "omit",
+        referrerPolicy: "no-referrer", signal: controller.signal
+      });
+      return await parse(response);
+    } catch (error) {
+      if (error instanceof RemoteError) throw error;
+      fail("network", "未能确认云端排期，请检查网络后重试。");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  function request(path, token, update) {
+    const headers = { Accept: "application/vnd.github+json" };
+    if (token) {
+      checkToken(token);
+      headers.Authorization = "Bearer " + token;
+    }
+    if (update) headers["Content-Type"] = "application/json";
+    return fetchResponse("https://api.github.com" + path, {
+      method: update ? "PUT" : "GET", headers, body: update && JSON.stringify(update)
+    }, async response => {
+      if (response.ok) {
+        try { return await response.json(); }
+        catch (err) {
+          if (err instanceof SyntaxError) fail("invalid", "GitHub 响应格式无效。");
+          throw err;
+        }
+      }
+      const status = response.status;
+      if (status === 429 || (status === 403 &&
+          (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"))))
+        fail("rate", "GitHub 请求次数已达上限，请稍后重试。");
+      if (status === 401 || status === 403 || (token && status === 404))
+        fail("auth", "请检查工作账号的令牌有效期和日历仓库的 Contents 读写权限。");
+      if (status === 409 || (update && status === 422))
+        fail("conflict", "云端版本已变化或更新被拒绝，请先检查最新排期。");
+      if (status >= 500 || status === 408) fail("network", "GitHub 暂时不可用，请稍后重试。");
+      fail("error", "无法访问云端排期，请检查数据分支。");
+    });
+  }
+  async function verify(token) {
+    checkToken(token);
+    const user = await request("/user", token);
+    if (user?.login !== "lan9-conol" || user.id !== 320821398)
+      fail("auth", "请使用 lan9-conol 工作账号授权。");
+    const project = await request(repo, token);
+    if (project?.permissions?.push !== true)
+      fail("auth", "当前账号没有日历仓库的写入权限。");
+    return true;
+  }
+  function decode(bytes) {
+    try {
+      if (bytes.length > maxBytes) throw new Error();
+      const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      return normalizeCalendar(JSON.parse(raw));
+    } catch {
+      fail("invalid", "云端排期无法解析，请检查数据文件。");
+    }
+  }
+  async function read(token = "") {
+    let blob;
+    try {
+      blob = await request(file + "?ref=" + branch + "&t=" + Date.now(), token);
+    } catch (error) {
+      // A mirror can lag behind GitHub, so never use it as a base for writes.
+      if (token || !["network", "rate"].includes(error.code)) throw error;
+      return fetchResponse(mirror + "?t=" + Date.now(), { method: "GET" }, async response => {
+        if (!response.ok) throw error;
+        if (Number(response.headers.get("content-length")) > maxBytes)
+          fail("invalid", "云端排期文件过大。");
+        const calendar = decode(new Uint8Array(await response.arrayBuffer()));
+        return { sha: null, calendar, mirror: true };
+      });
+    }
+    if (!validSha(blob?.sha) || blob.encoding !== "base64" || typeof blob.content !== "string" ||
+        blob.size > maxBytes || blob.content.length > 1_400_000)
+      fail("invalid", "云端排期文件无效或过大。");
+    let bytes;
+    try { bytes = Uint8Array.from(atob(blob.content), ch => ch.charCodeAt(0)); }
+    catch { fail("invalid", "云端排期编码无效。"); }
+    return { sha: blob.sha, calendar: decode(bytes) };
+  }
+  async function write(token, sha, calendar) {
+    checkToken(token);
+    if (!validSha(sha)) fail("conflict", "缺少云端版本，请先读取最新排期。");
+    let clean;
+    try { clean = normalizeCalendar(calendar); }
+    catch { fail("invalid", "本地排期格式不正确，请检查后再同步。"); }
+    const json = JSON.stringify(clean) + "\n";
+    if (json.includes(token)) fail("invalid", "排期内含授权信息，请移除后再同步。");
+    const bytes = new TextEncoder().encode(json);
+    if (bytes.length > maxBytes) fail("invalid", "排期超过 1 MB，请精简后再同步。");
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 32768)
+      binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+    // Bind the write to the exact file version the editor loaded.
+    const result = await request(file, token, {
+      branch, sha, content: btoa(binary), message: "更新 Reddit 发帖排期"
+    });
+    const next = result?.content?.sha;
+    if (!validSha(next)) fail("error", "无法确认写入结果，请检查最新排期。");
+    return { sha: next, calendar: clean };
+  }
+  return { read, verify, write };
+}
+</script>
+<script id="cloud-saver">
+// One PUT at a time. A newer edit waits for the returned file revision.
+function createCloudSaver(remote, callbacks, delay = 450) {
+  let token = "", version = null, pending = null, writing = false, timer, failure = null;
+  function bind(sha) {
+    if (writing || pending) throw new Error("正在同步，请稍后重试。");
+    version = sha;
+    failure = null;
+  }
+  function enqueue(calendar) {
+    if (!token || !version || failure) return false;
+    pending = JSON.stringify(calendar);
+    clearTimeout(timer);
+    timer = setTimeout(flush, delay);
+    return true;
+  }
+  async function flush() {
+    if (!pending || writing) return;
+    clearTimeout(timer);
+    const snapshot = pending;
+    pending = null;
+    writing = true;
+    let result;
+    try {
+      result = await remote.write(token, version, JSON.parse(snapshot));
+    } catch (error) {
+      // The latest edit is also a durable local draft. A retry needs a fresh read.
+      pending = null;
+      writing = false;
+      failure = error;
+      if (error.code === "auth") token = "";
+      callbacks.failed(error);
+      return;
+    }
+    version = result.sha;
+    writing = false;
+    callbacks.synced(result, snapshot, !!pending);
+    if (pending) await flush();
+  }
+  return {
+    bind, enqueue, flush,
+    get connected() { return !!token; },
+    get busy() { return writing || !!pending; },
+    get error() { return failure; },
+    get sha() { return version; },
+    async connect(value) {
+      await remote.verify(value);
+      const snapshot = await remote.read(value);
+      if (!snapshot.sha) throw new Error("暂时无法验证云端版本。");
+      token = value;
+      return snapshot;
+    },
+    disconnect() { if (!writing && !pending) token = ""; },
+    read() { return remote.read(token); }
+  };
+}
+</script>
 <script>
 const $ = id => document.getElementById(id);
 const all = selector => document.querySelectorAll(selector);
 const esc = value => String(value).replace(/[&<>"]/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;"}[c]));
 const paths = {
+  cloud:"M7 18H6a5 5 0 0 1-.7-10 7 7 0 0 1 13.2 1A4.5 4.5 0 0 1 18 18h-1M12 20V10m-4 4 4-4 4 4",
   locate:"M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM12 1v4m0 14v4M1 12h4m14 0h4M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
   link:"M10 14l4-4m-5 0 5-5a4 4 0 1 1 6 6l-3 3m-2 0-5 5a4 4 0 1 1-6-6l3-3",
   move:"M3 12h18m-4-4 4 4-4 4M7 8l-4 4 4 4M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4",
@@ -1009,6 +1287,9 @@ const STATUS_DEF = {
 };
 const DATA_KEY = "rcal-data-v5", EDITOR_KEY = "rcal-editor-v1";
 const DONE_KEY = "rcal-done-v1", WEEKDONE_KEY = "rcal-weekdone-v1";
+const LIVE_URL = "https://lan9-conol.github.io/reddit-calendar/";
+const cloudEnabled = location.origin === "https://lan9-conol.github.io" &&
+  /^\/reddit-calendar\/(?:index\.html)?$/.test(location.pathname);
 const baseHTML = "<!doctype html>\n" + document.documentElement.outerHTML;
 const dayFormatter = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Shanghai"});
 let today = dayFormatter.format(new Date());
@@ -1062,9 +1343,21 @@ function read(key) {
 function readMarks(key) {
   try {
     const v = JSON.parse(read(key));
-    if (v && typeof v === "object" && !Array.isArray(v)) return v;
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      if (!cloudEnabled || !Object.keys(v).length) return v;
+      const weekly = key === WEEKDONE_KEY;
+      if (v.anchors) return restoreAnchors(data,v.anchors,weekly);
+      const source = draftOf(read(DATA_KEY))?.calendar || DEFAULT_DATA;
+      const anchors = markAnchors(source,v,weekly);
+      try { localStorage.setItem(key,JSON.stringify({anchors})); } catch {}
+      return restoreAnchors(data,anchors,weekly);
+    }
   } catch {}
   return {};
+}
+function encodeMarks(key,map,calendar) {
+  return JSON.stringify(cloudEnabled && Object.keys(map).length ?
+    {anchors:markAnchors(calendar,map,key === WEEKDONE_KEY)} : map);
 }
 const done = readMarks(DONE_KEY), finished = readMarks(WEEKDONE_KEY);
 $("editorName").value = read(EDITOR_KEY) || "";
@@ -1075,7 +1368,7 @@ function write(key, value) {
 function mark(key, map, id, on) {
   const copy = readMarks(key);
   if (on) copy[id] = 1; else delete copy[id];
-  if (!write(key, JSON.stringify(copy))) return false;
+  if (!write(key, encodeMarks(key,copy,data))) return false;
   replaceMarks(map, copy);
   return true;
 }
@@ -1086,6 +1379,265 @@ function replaceMarks(map, copy) {
   }
 }
 let lastSnapshot = null;
+
+const canAuthorize = cloudEnabled && window.self === window.top;
+const CACHE_KEY = "rcal-cloud-v1", REMEMBER_KEY = "rcal-auto-editor-v1", BACKUP_KEY = "rcal-previous-local-v1";
+const canRemember = canAuthorize && !!window.PasswordCredential && !!navigator.credentials?.store;
+const saver = cloudEnabled ? createCloudSaver(createCalendarRemote(), {
+  failed(error) {
+    if (error.code === "auth") forgetEditor();
+    updateSaved();
+  },
+  synced(result, snapshot, more) {
+    cacheRemote(result);
+    if (!more && snapshot === JSON.stringify(data) && !shared && !unsaved && !manualDraft) {
+      local = false;
+      clearMatchingDraft();
+    }
+    updateSaved();
+  }
+}) : null;
+let latest = null, reading = false, verifying = false, manualDraft = false, cloudError = "";
+let cloudChanged = false, publishing = false, lastRead = 0;
+const cloudBusy = () => reading || verifying || publishing || saver?.busy;
+const isoStamp = d => d?.updatedAt ? new Date(d.updatedAt).toLocaleString("zh-CN", {hour12:false}) : "";
+const calendarSummary = d => [dateText(d.days[0].date) + " – " + dateText(d.days.at(-1).date),
+  d.days.filter(isPost).length + " 篇", isoStamp(d)].filter(Boolean).join(" · ");
+function readCache() {
+  try {
+    const cached = JSON.parse(read(CACHE_KEY));
+    if (/^[0-9a-f]{40}$/.test(cached?.sha)) return {sha:cached.sha, calendar:normalizeCalendar(cached.calendar)};
+  } catch {}
+  return null;
+}
+function cacheRemote(result) {
+  latest = result;
+  lastRead = Date.now();
+  cloudError = "";
+  cloudChanged = false;
+  if (result.sha) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(result)); } catch {}
+  }
+}
+function draftOf(raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return {calendar:normalizeCalendar(parsed), base:parsed._cloudBase || null};
+  } catch { return null; }
+}
+function clearMatchingDraft() {
+  if (!lastSnapshot || read(DATA_KEY) !== lastSnapshot) return;
+  try { localStorage.removeItem(DATA_KEY); lastSnapshot = null; } catch {}
+}
+function localDraft() {
+  if (!cloudEnabled || shared || local || !lastSnapshot) return null;
+  const draft = draftOf(lastSnapshot);
+  return draft && JSON.stringify(draft.calendar) !== JSON.stringify(data) ? draft : null;
+}
+function renderCloud() {
+  if (!saver) return;
+  const draft = localDraft(), busy = cloudBusy();
+  const problem = cloudError || saver.error?.message || "";
+  const dirty = local || unsaved;
+  const display = shared ? "分享快照" : saver.busy || publishing ? "同步中…" :
+    verifying ? "验证中…" : reading ? "读取中…" :
+    saver.error ? "未同步" : cloudChanged ? "云端有更新" : dirty ? "本机草稿" :
+    cloudError || !latest ? "离线查看" : latest.mirror ? "云端副本" :
+    saver.connected ? "已同步" : "云端排期";
+  $("cloudBtn").hidden = false;
+  $("cloudLabel").textContent = display;
+  $("cloudBtn").title = display + " · 云端同步";
+  $("cloudBtn").dataset.tone = busy ? "" : dirty || problem || cloudChanged ? "warn" : "ok";
+  $("cloudStatus").textContent = display;
+  $("cloudDetails").textContent = latest ? "云端　" + calendarSummary(latest.calendar) :
+    "读取后可以在这里查看云端的日期范围。";
+  const message = shared || busy ? "" :
+    unsaved ? "本机未能保存，请先导出备份。" :
+    cloudChanged ? "云端有更新。请检查新版本后再同步，当前内容已保留。" :
+    problem ? problem + (dirty ? " 草稿仍在本机。" : " 当前显示上次可用的版本。") :
+    dirty ? "当前修改仅在本机。其他人从 Conol 打开时仍会看到上次同步的排期。" :
+    draft ? "已显示云端排期。此浏览器还有一份未同步的本机草稿。" :
+    latest?.mirror ? "正在查看备用副本，可能稍有延迟。" : "";
+  $("cloudStrip").hidden = !message;
+  $("cloudMessage").textContent = message;
+  $("cloudAction").textContent = dirty && !saver.connected ? "开启同步" : draft ? "查看草稿" : "查看详情";
+  showMessage($("cloudError"),problem);
+  $("cloudReload").disabled = !!busy || shared || unsaved;
+  $("cloudForm").hidden = !canAuthorize || saver.connected || shared;
+  $("cloudFrameNotice").hidden = canAuthorize || shared;
+  $("cloudRememberRow").hidden = !canRemember;
+  $("cloudConnect").disabled = !!busy;
+  $("cloudEditor").hidden = !saver.connected;
+  $("cloudLogout").disabled = !!busy;
+  $("cloudDraftPanel").hidden = !(draft || dirty) || shared;
+  $("draftDetails").textContent = draft || dirty ? calendarSummary(draft?.calendar || data) : "";
+  $("draftRestore").hidden = !draft;
+  $("draftRestore").disabled = !!busy;
+  $("cloudSend").hidden = !saver.connected || !dirty;
+  $("cloudSend").disabled = !!busy || unsaved;
+  $("cloudSend").textContent = saver.error ? "检查并重试" : "同步当前排期";
+  $("saveHint").textContent = "从固定链接打开会优先读取云端排期。导入和快照先保存为本机草稿。已发布和整周划掉的标记仅在本机显示。";
+}
+function viewCloud() {
+  if (shared) return toast("这是独立快照。请从 Conol 的固定链接打开云端排期。");
+  renderCloud();
+  $("cloudDialog").showModal();
+  $("cloudDialog").scrollTop = 0;
+}
+$("cloudBtn").onclick = $("cloudAction").onclick = viewCloud;
+$("cloudDialog").onclose = () => { $("cloudToken").value = ""; };
+$("cloudRemember").onchange = () => {
+  $("tokenHint").textContent = $("cloudRemember").checked
+    ? "仅在自己的设备上使用。浏览器允许时，下次打开会自动连接。"
+    : "令牌仅用于直接访问 GitHub，关闭页面后需重新授权。";
+};
+function forgetEditor() {
+  try { localStorage.removeItem(REMEMBER_KEY); } catch {}
+  saver.disconnect();
+  $("cloudRemember").checked = false;
+  $("cloudRemember").onchange();
+}
+$("cloudLogout").onclick = () => {
+  if (!saver || cloudBusy()) return;
+  forgetEditor();
+  updateSaved();
+  toast("已断开自动同步，后续修改仅保存在本机");
+};
+async function connectEditor(value, remember, automatic = false) {
+  if (!canAuthorize || cloudBusy() || shared || saver.connected) return;
+  verifying = true;
+  cloudError = "";
+  renderCloud();
+  try {
+    const result = await saver.connect(value);
+    cacheRemote(result);
+    if (remember && canRemember) {
+      try {
+        await navigator.credentials.store(new PasswordCredential({
+          id:"lan9-conol", name:"Reddit 发帖日历", password:value
+        }));
+        write(REMEMBER_KEY,"1");
+      } catch { toast("本次授权有效，浏览器未记住授权"); }
+    }
+    if (!shared && !local && !unsaved && !editingInProgress() && saver.sha !== result.sha) {
+      showRemote(result);
+    } else if (saver.sha !== result.sha) {
+      cloudChanged = true;
+    }
+    if (!automatic && !local && !localDraft() && !cloudChanged) {
+      $("cloudDialog").close();
+      toast("已连接工作账号，之后的排期修改会自动同步");
+    }
+  } catch (error) {
+    if (automatic && error.code === "auth") forgetEditor();
+    cloudError = error.message;
+  } finally {
+    verifying = false;
+    updateSaved();
+  }
+}
+$("cloudForm").onsubmit = e => {
+  e.preventDefault();
+  const token = $("cloudToken").value.trim();
+  $("cloudToken").value = "";
+  connectEditor(token, $("cloudRemember").checked);
+};
+async function resumeEditor() {
+  if (!canRemember || shared || saver.connected || read(REMEMBER_KEY) !== "1") return;
+  try {
+    const credential = await navigator.credentials.get({password:true,mediation:"silent"});
+    if (credential?.type === "password" && credential.id === "lan9-conol" && read(REMEMBER_KEY) === "1")
+      await connectEditor(credential.password,false,true);
+  } catch {}
+}
+function editingInProgress() {
+  return drag || [...taskDrafts.values()].some(text => text.trim()) || document.activeElement?.isContentEditable ||
+    document.querySelector("dialog[open]:not(#cloudDialog)");
+}
+function showRemote(result) {
+  saver.bind(result?.sha || null);
+  data = result ? cloneData(result.calendar) : cloneData(DEFAULT_DATA);
+  manualDraft = local = shared = unsaved = false;
+  lastSnapshot = read(DATA_KEY);
+  refreshData();
+}
+async function pullCloud(explicit = false) {
+  if (!saver || cloudBusy() || shared || unsaved || (local && !explicit)) return;
+  if (editingInProgress()) {
+    if (explicit) showMessage($("cloudError"),"请先提交或清空正在输入的待办。");
+    return;
+  }
+  const snapshotId = loadId;
+  const before = lastSnapshot;
+  reading = true;
+  renderCloud();
+  try {
+    const result = await saver.read();
+    if (snapshotId !== loadId || shared) return;
+    cacheRemote(result);
+    if (before !== lastSnapshot || editingInProgress() || saver.busy || unsaved || (local && !explicit)) {
+      cloudChanged = result.sha !== saver.sha;
+      return;
+    }
+    if (explicit || result.sha !== saver.sha || !result.sha) showRemote(result);
+    else lastSnapshot = read(DATA_KEY);
+    if (explicit) toast("已读取云端排期");
+  } catch (error) {
+    if (error.code === "auth") forgetEditor();
+    if (snapshotId === loadId) cloudError = error.message;
+  } finally {
+    reading = false;
+    updateSaved();
+  }
+}
+$("cloudReload").onclick = () => pullCloud(true);
+$("draftExport").onclick = () => download("reddit-calendar-draft.json",
+  JSON.stringify(localDraft()?.calendar || data,null,2),"application/json");
+$("previousDraft").onclick = () => {
+  const backup = read(BACKUP_KEY);
+  if (backup) download("reddit-calendar-previous.json",backup,"application/json");
+};
+$("draftRestore").onclick = () => {
+  const draft = localDraft();
+  if (!draft || staleData() || cloudBusy()) return;
+  if (editingInProgress()) return showMessage($("cloudError"),"请先提交或清空正在输入的待办。");
+  saver.bind(draft.base);
+  data = draft.calendar;
+  local = manualDraft = true;
+  cloudChanged = latest?.sha !== draft.base;
+  refreshData();
+  $("cloudDialog").close();
+};
+$("cloudSend").onclick = async () => {
+  if (!saver?.connected || cloudBusy() || shared || unsaved || !local || staleData()) return;
+  publishing = true;
+  renderCloud();
+  try {
+    const result = await saver.read();
+    cacheRemote(result);
+    if (staleData() || !local || shared) return;
+    const same = JSON.stringify(data) === JSON.stringify(result.calendar);
+    if (!same) {
+      const changed = result.sha !== saver.sha;
+      cloudChanged = changed;
+      const warning = changed ? "云端已更新或草稿没有对应的云端版本。继续将覆盖当前云端排期。" : "将当前排期同步到公开的工作仓库？";
+      if (!confirm(warning + "\n\n云端　" + calendarSummary(result.calendar) + "\n本机　" + calendarSummary(data))) return;
+    }
+    saver.bind(result.sha);
+    manualDraft = false;
+    cloudChanged = false;
+    if (same) { local = false; clearMatchingDraft(); }
+    else saver.enqueue(data);
+    $("cloudDialog").close();
+    if (!same) saver.flush();
+  } catch (error) {
+    if (error.code === "auth") forgetEditor();
+    cloudError = error.message;
+  } finally { publishing = false; updateSaved(); }
+};
+
+
 const changedElsewhere = "另一个窗口已更新排期。请先复制未保存的内容，刷新后再修改。";
 function staleData() {
   if (read(DATA_KEY) === lastSnapshot) return false;
@@ -1093,12 +1645,14 @@ function staleData() {
   return true;
 }
 function updateSaved() {
-  const stamp = data.updatedAt ? new Date(data.updatedAt).toLocaleString("zh-CN", {hour12:false}) : "";
-  const source = unsaved ? "修改未保存，请导出备份" : shared ? "分享链接预览" : local ? "已保存到本机" : "默认排期";
+  renderCloud();
+  const stamp = isoStamp(data);
+  const source = unsaved ? "修改未保存，请导出备份" : shared ? "分享链接预览" :
+    saver ? $("cloudLabel").textContent : local ? "已保存到本机" : "默认排期";
   $("saved").textContent = [source, data.updatedBy, stamp].filter(Boolean).join(" · ");
   $("dataState").textContent = $("saved").textContent;
 }
-function saveData() {
+function saveData(privateCopy = false) {
   if (staleData()) {
     unsaved = true;
     updateSaved();
@@ -1106,16 +1660,25 @@ function saveData() {
   }
   data.updatedBy = $("editorName").value.trim() || "未署名";
   data.updatedAt = new Date().toISOString();
-  const nextSnapshot = JSON.stringify(data);
+  const keepLocal = manualDraft || shared || privateCopy;
+  const nextSnapshot = JSON.stringify(saver ? {...data,_cloudBase:keepLocal ? null : saver.sha} : data);
+  // Opening the fixed link never destroys earlier browser-only work.
+  if (saver && !local && lastSnapshot && !write(BACKUP_KEY,lastSnapshot)) {
+    unsaved = true;
+    updateSaved();
+    return false;
+  }
   unsaved = !write(DATA_KEY, nextSnapshot);
   if (unsaved) { updateSaved(); return false; }
   local = true;
+  manualDraft = keepLocal;
   lastSnapshot = nextSnapshot;
   if (shared) {
     shared = false;
     history.replaceState(null, "", location.pathname + location.search);
     showMessage($("notice"), "");
   }
+  if (!manualDraft && !cloudChanged && !verifying && !publishing) saver?.enqueue(data);
   updateSaved();
   return true;
 }
@@ -1199,6 +1762,10 @@ function openRange() {
   sentSnapshot = read(DONE_KEY);
   weekSnapshot = read(WEEKDONE_KEY);
   resetRange();
+  $("rangeSync").hidden = !saver;
+  $("rangeSync").textContent = saver?.connected && !shared && !manualDraft && !cloudChanged && !saver.error && saver.sha
+    ? "应用后自动同步，Conol 原链接会显示新日期。"
+    : "应用后先存本机。点击顶部云朵可把这份排期同步到 Conol 原链接。";
   $("rangeDialog").showModal();
   $("rangeDialog").scrollTop = 0;
 }
@@ -1288,7 +1855,7 @@ function commitRange(next,expectedSent,expectedWeeks) {
   const written = [];
   try {
     for (const [key,map,prior] of [[DONE_KEY,next.done,expectedSent],[WEEKDONE_KEY,next.finished,expectedWeeks]]) {
-      const raw = JSON.stringify(map);
+      const raw = encodeMarks(key,map,next.calendar);
       if (raw === prior || (prior === null && raw === "{}")) continue;
       localStorage.setItem(key,raw);
       written.push([key,prior]);
@@ -1321,10 +1888,10 @@ $("rangeForm").onsubmit = e => {
   try { commitRange(result,sentSnapshot,weekSnapshot); }
   catch (error) { return rangeError(error.message); }
   $("rangeDialog").close();
-  const applied = lastSnapshot, sent = read(DONE_KEY), weeks = read(WEEKDONE_KEY);
+  const applied = JSON.stringify(data), sent = read(DONE_KEY), weeks = read(WEEKDONE_KEY);
   const draftState = JSON.stringify([...taskDrafts]);
   toast(result.offset ? offsetText(result.offset) : "已更新日期范围", () => {
-    if (applied !== lastSnapshot || draftState !== JSON.stringify([...taskDrafts]) || document.querySelector("dialog[open]"))
+    if (applied !== JSON.stringify(data) || draftState !== JSON.stringify([...taskDrafts]) || document.querySelector("dialog[open]"))
       return toast("排期已变化，无法撤销。");
     try {
       commitRange(previous,sent,weeks);
@@ -1647,7 +2214,10 @@ function addTask(t) {
   saveData();
   renderTasks();
 }
-$("taskInput").oninput = e => taskDrafts.set(planWeek, e.target.value);
+$("taskInput").oninput = e => {
+  if (e.target.value.trim()) taskDrafts.set(planWeek,e.target.value);
+  else taskDrafts.delete(planWeek);
+};
 $("newTask").onsubmit = e => {
   e.preventDefault();
   const t = $("taskInput").value.trim();
@@ -1905,7 +2475,8 @@ function savePost(old, targetDate, fields) {
   render();
   focusWeek(planWeek);
   if (!cleared) return toast("排期已保存，旧发布标记未能清除");
-  if (!moved || !isPost(old)) return toast(`${md(target)} ${target.dow} 排期已保存到本机`);
+  if (!moved || !isPost(old)) return toast(`${md(target)} ${target.dow} ` +
+    (saver?.busy ? "排期正在同步" : "排期已保存到本机"));
   const scope = fields === old ? "改期" : "本次编辑";
   toast(`${fields.sub} 已移到 ${md(target)} ${target.dow}`, () => {
     if (data.days !== next || done[targetDate] || done[old.date]) return toast("排期已变化，无法撤销。");
@@ -2044,6 +2615,7 @@ async function decodeShare(s){
 
 $("settings").onclick = () => {
   showMessage($("dataError"),"");
+  $("previousDraft").hidden = !saver || !read(BACKUP_KEY);
   $("dataDialog").showModal();
 };
 $("editorName").oninput = e => write(EDITOR_KEY, e.target.value.trim());
@@ -2062,6 +2634,10 @@ $("expHtml").onclick = () => {
   download("reddit-calendar.html", html, "text/html;charset=utf-8");
 };
 function refreshData() {
+  if (saver) {
+    replaceMarks(done,readMarks(DONE_KEY));
+    replaceMarks(finished,readMarks(WEEKDONE_KEY));
+  }
   taskDrafts.clear();
   resetFilters();
   renderResources();
@@ -2077,42 +2653,67 @@ $("impFile").onchange = async e => {
     if (!confirm(`导入 ${incoming.days.length} 天的排期并替换本机排期和待办？`)) return;
     const previous = data, wasUnsaved = unsaved;
     data = incoming;
-    if (!saveData()) { data = previous; unsaved = wasUnsaved; updateSaved(); throw new Error("无法保存到本机，已保留原排期。"); }
+    if (!saveData(true)) { data = previous; unsaved = wasUnsaved; updateSaved(); throw new Error("无法保存到本机，已保留原排期。"); }
     refreshData();
     toast("已导入排期");
   } catch (err) { showMessage($("dataError"),"导入失败 · " + err.message); }
   finally { e.target.value = ""; }
 };
 $("resetData").onclick = () => {
+  if (saver && cloudBusy()) return showMessage($("dataError"),"正在同步，请稍后重试。");
   if (!confirm("清除本机排期和待办，恢复默认数据？已发布和整周划掉的标记会保留。")) return;
   if (staleData()) return showMessage($("dataError"),changedElsewhere);
   try { localStorage.removeItem(DATA_KEY); }
   catch { showMessage($("dataError"), "无法清除本机数据。"); return; }
   data = cloneData(DEFAULT_DATA);
+  manualDraft = !!saver;
   lastSnapshot = null;
   unsaved = local = shared = false;
+  if (saver) { local = true; saver.bind(null); }
   history.replaceState(null, "", location.pathname + location.search);
   showMessage($("notice"),"");
   refreshData();
 };
-$("shareBtn").onclick = async () => {
+let shareRequest = 0;
+$("shareBtn").onclick = () => {
+  $("shareModes").hidden = !saver;
+  $("shareDialog").showModal();
+  shareLink(!saver || shared || local || unsaved);
+};
+$("linkLive").onclick = () => shareLink(false);
+$("linkSnapshot").onclick = () => shareLink(true);
+async function shareLink(snapshot) {
+  const request = ++shareRequest;
   const out = $("shareOut");
+  $("linkLive").setAttribute("aria-pressed",String(!snapshot));
+  $("linkSnapshot").setAttribute("aria-pressed",String(snapshot));
+  $("shareText").textContent = snapshot
+    ? "快照包含当前排期、原稿链接和待办。后续改动不会更新这份快照，请只发给协作者。"
+    : "这是 Conol 笔记里的固定链接。每次打开都会读取最近同步的排期，不包含未同步的本机草稿。";
   $("shareHint").textContent = "生成中…";
   $("copyShare").disabled = true;
   out.value = "";
-  $("shareDialog").showModal();
+  if (!snapshot) {
+    out.value = LIVE_URL;
+    $("shareHint").textContent = "";
+    $("copyShare").disabled = false;
+    out.select();
+    return;
+  }
   try {
     if (location.protocol === "file:") throw new Error("请在线上页面分享，或从数据管理导出 HTML。");
     const payload = {v:data.version,days:data.days,weeklyEdit:data.weeklyEdit,updatedBy:data.updatedBy,updatedAt:data.updatedAt};
     for (const key of ["weeks","rules","namechecks","insurance","parked"]) {
       if (JSON.stringify(data[key]) !== JSON.stringify(DEFAULT_DATA[key])) payload[key] = data[key];
     }
-    out.value = location.origin + location.pathname + location.search + "#data=" + await encodeShare(payload);
+    const encoded = await encodeShare(payload);
+    if (request !== shareRequest) return;
+    out.value = location.origin + location.pathname + location.search + "#data=" + encoded;
     $("copyShare").disabled = false;
     $("shareHint").textContent = "";
     out.select();
-  } catch (err) { $("shareHint").textContent = err.message; }
-};
+  } catch (err) { if (request === shareRequest) $("shareHint").textContent = err.message; }
+}
 $("copyShare").onclick = async () => {
   const out = $("shareOut");
   try {
@@ -2127,29 +2728,61 @@ let loadId = 0;
 async function loadCalendar() {
   const id = ++loadId;
   const hash = location.hash.slice(1);
+  if (saver?.busy) {
+    toast("正在同步，请稍后再切换排期");
+    return;
+  }
   let incoming, message = "";
   if (hash.startsWith("data=")) {
     try {
       incoming = normalizeCalendar(await decodeShare(hash.slice(5)));
       message = "正在查看分享排期。修改排期或待办后，此版本会保存到本机。";
-    } catch (e) { message = "分享链接无效，已回到本机排期。"; }
+    } catch (e) { message = "分享链接无效，已返回日历。"; }
   }
   if (id !== loadId) return;
   unsaved = false;
   shared = !!incoming;
+  manualDraft = shared;
   local = false;
   lastSnapshot = read(DATA_KEY);
-  if (!incoming) {
+  if (!incoming && saver) {
+    const cache = readCache();
+    latest = cache;
+    reading = true;
+    cloudError = "";
+    cloudChanged = false;
+    showRemote(cache);
+    showMessage($("notice"), message);
+    try {
+      const result = await saver.read();
+      if (id !== loadId) return;
+      cacheRemote(result);
+      if (!local && !unsaved && !saver.busy && !editingInProgress()) {
+        if (result.sha !== saver.sha || !result.sha) showRemote(result);
+      } else cloudChanged = result.sha !== saver.sha;
+    } catch (error) {
+      if (id !== loadId) return;
+      if (error.code === "auth") forgetEditor();
+      cloudError = error.message;
+    } finally {
+      if (id === loadId) { reading = false; updateSaved(); }
+    }
+    if (id !== loadId) return;
+    if (!local && !unsaved) resumeEditor();
+  } else if (!incoming) {
     const raw = lastSnapshot;
     if (raw) {
       try { incoming = normalizeCalendar(JSON.parse(raw)); local = true; }
       catch { message = "本机排期无法读取，暂时显示默认排期。"; }
     }
   }
-  data = incoming || cloneData(DEFAULT_DATA);
-  showMessage($("notice"),message);
-  refreshData();
-  if (findDay(hash)) {
+  if (!saver || incoming) {
+    reading = false;
+    data = incoming || cloneData(DEFAULT_DATA);
+    showMessage($("notice"),message);
+    refreshData();
+  }
+  if (findDay(hash) && !editingInProgress()) {
     planWeek = findDay(hash).week;
     renderPlan();
     focusWeek(planWeek);
@@ -2158,6 +2791,10 @@ async function loadCalendar() {
 }
 window.addEventListener("hashchange", loadCalendar);
 window.addEventListener("storage", e => {
+  if (saver && e.key === REMEMBER_KEY && e.newValue === null) {
+    if (!saver.busy) saver.disconnect();
+    return updateSaved();
+  }
   if (e.key === DONE_KEY || e.key === WEEKDONE_KEY) {
     const postsChanged = e.key === DONE_KEY;
     replaceMarks(postsChanged ? done : finished, readMarks(e.key));
@@ -2170,7 +2807,22 @@ window.addEventListener("storage", e => {
     renderWeeklyPosts();
     return;
   }
+  if (saver && e.key === CACHE_KEY && !shared) {
+    const next = readCache();
+    if (next && next.sha !== saver.sha) {
+      if (!local && !unsaved && !cloudBusy() && !editingInProgress()) pullCloud();
+      else { cloudChanged = true; updateSaved(); }
+    }
+    return;
+  }
   if (e.key !== DATA_KEY || read(DATA_KEY) === lastSnapshot) return;
+  if (saver) {
+    if (!local && !unsaved && !editingInProgress() && !saver.busy) {
+      lastSnapshot = read(DATA_KEY);
+      updateSaved();
+    } else showMessage($("notice"), changedElsewhere);
+    return;
+  }
   if (shared || unsaved || drag || document.querySelector("dialog[open]") || document.activeElement.isContentEditable) {
     showMessage($("notice"), changedElsewhere);
     return;
@@ -2196,7 +2848,23 @@ function updateDate() {
   if (follow && week === "all") planWeek = activeWeek();
   render();
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) updateDate(); });
+function refreshWhenVisible() {
+  updateDate();
+  if (saver && !local && !shared && !document.querySelector("dialog[open]") &&
+      (cloudChanged || cloudError || Date.now() - lastRead > 30000)) pullCloud();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) saver?.flush();
+  else refreshWhenVisible();
+});
+window.addEventListener("pageshow", e => { if (e.persisted) refreshWhenVisible(); });
+window.addEventListener("online", refreshWhenVisible);
+window.addEventListener("beforeunload", e => {
+  if (!saver?.busy) return;
+  saver.flush();
+  e.preventDefault();
+  e.returnValue = true;
+});
 setInterval(updateDate,60000);
 loadCalendar();
 </script>
