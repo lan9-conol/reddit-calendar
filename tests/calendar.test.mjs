@@ -175,15 +175,57 @@ test("改期时附加标签跟随帖子，原日期不残留标签", () => {
   assert.deepEqual(structuredClone(source.labels ?? []), []);
 });
 
-test("默认排期按版规显示 Flair，区分必选待核对、无可选项和未知", () => {
+test("20 篇排期逐篇核对 Flair，同一板块可以使用不同标签", () => {
   const expected = {
-    "2026-12-29": "Dev showcase", "2027-01-04": "Promotional",
-    "2027-01-10": "Showcase Sunday", "2027-01-17": "Showcase Sunday",
-    "2027-02-01": "必选，待核对", "2027-02-02": "无可选项", "2027-02-15": "SHOW IH"
+    "2026-12-28": "Project", "2026-12-29": "Dev showcase", "2026-12-31": "I Made This 🤖",
+    "2027-01-04": "Promotional", "2027-01-10": "Showcase Sunday", "2027-01-12": "无可选项",
+    "2027-01-16": "无可选项", "2027-01-17": "Showcase Sunday", "2027-01-18": "My Build",
+    "2027-01-19": "无可选项", "2027-01-26": "I Made This 🤖", "2027-01-28": "Show and Tell",
+    "2027-01-30": "无可选项", "2027-02-01": "Promotion", "2027-02-02": "无可选项",
+    "2027-02-09": "无可选项", "2027-02-11": "Workflow/Prompt", "2027-02-13": "Majority AI Coded",
+    "2027-02-15": "SHOW IH", "2027-02-16": "Showcase/Project"
   };
   const posts = defaults.days.filter(d => d.status !== "留白");
-  for (const date of Object.keys(expected)) assert.ok(posts.some(d => d.date === date), date);
-  for (const d of posts) assert.equal(flairFor(d, defaults.rules), expected[d.date] ?? "待核对", d.date);
+  assert.deepEqual(Object.fromEntries(posts.map(d => [d.date,flairFor(d,defaults.rules)])),expected);
+});
+
+test("旧版存档按原稿匹配 Flair，保留日期、手填值和自定义版规", () => {
+  const old = structuredClone(defaults);
+  for (const r of old.rules) {
+    if (!r.flairMode) continue;
+    delete r.flairMode;
+    r.flair = r.sub === "r/macro_pads" ? "必须选对" : "笔记没写";
+  }
+  for (const d of old.days) delete d.flair;
+  const byDate = (rows,date) => rows.find(d => d.date === date);
+  const post = byDate(old.days,"2027-02-13");
+  post.flair = "";
+  old.days = structuredClone(reschedule(old.days,post.date,"2027-02-14",post));
+  byDate(old.days,"2026-12-28").flair = "Custom";
+  byDate(old.days,"2027-02-16").url = "https://example.org/different-draft";
+  old.rules.find(r => r.sub === "r/cyberDeck").flair = "自定义规则";
+  const data = normalize(old);
+  const read = date => flairFor(byDate(data.days,date),data.rules);
+  assert.equal(read("2027-02-14"), "Majority AI Coded");
+  assert.equal(read("2027-02-16"), "必选，待核对");
+  assert.equal(read("2027-02-11"), "Workflow/Prompt");
+  assert.equal(read("2027-01-12"), "无可选项");
+  assert.equal(read("2027-02-01"), "Promotion");
+  assert.equal(read("2026-12-28"), "Custom");
+  assert.equal(data.rules.find(r => r.sub === "r/cyberDeck").flair,"自定义规则");
+  assert.deepEqual(normalize(data),data);
+});
+
+test("新稿不沿用旧稿的 AI 声明，手动清空后保持待核对", () => {
+  const data = structuredClone(defaults);
+  const post = data.days.find(d => d.sub === "r/madeinrust");
+  post.flair = "";
+  const read = normalize(data);
+  assert.equal(flairFor(read.days.find(d => d.date === post.date),read.rules),"必选，待核对");
+  assert.equal(flairFor({sub:"r/MADEINRUST"},read.rules),"必选，待核对");
+  assert.equal(flairFor({sub:"r/foss"},read.rules),"无可选项");
+  data.rules[0].flairMode = "unknown";
+  assert.throws(() => normalize(data),/Flair/);
 });
 
 test("板块名忽略大小写，手填 Flair 优先于版规", () => {
