@@ -408,12 +408,12 @@ dialog select{appearance:auto}
       <svg class="calendar-logo" viewBox="0 0 64 64" width="42" height="42" aria-hidden="true">
         <defs>
           <linearGradient id="logo-page" x1=".44" x2=".54" y1=".04" y2="1">
-            <stop stop-color="#FFC63E"/>
-            <stop offset="1" stop-color="#E8870D"/>
+            <stop stop-color="#FFDF63"/>
+            <stop offset="1" stop-color="#FFBC2E"/>
           </linearGradient>
           <linearGradient id="logo-binding" x1="0" x2=".3" y1="0" y2="1">
-            <stop stop-color="#F3A522"/>
-            <stop offset="1" stop-color="var(--accent)"/>
+            <stop stop-color="#FFD34A"/>
+            <stop offset="1" stop-color="#E89811"/>
           </linearGradient>
         </defs>
         <rect transform="rotate(8 32 34)" x="10" y="12" width="49.5" height="45.5" rx="10" fill="url(#logo-binding)"/>
@@ -656,6 +656,13 @@ function safeUrl(s) {
   } catch { return ""; }
 }
 
+// Match only retired v5 template strings without embedding the old copy in exports.
+function oldTemplate(text, length, fingerprint) {
+  if (text.length !== length) return false;
+  let value = 2166136261;
+  for (const c of text) value = Math.imul(value ^ c.codePointAt(0), 16777619);
+  return (value >>> 0) === fingerprint;
+}
 function normalizeCalendar(input) {
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const record = v => v && typeof v === "object" && !Array.isArray(v);
@@ -717,8 +724,11 @@ function normalizeCalendar(input) {
       check(labels.every(t => TASK_LABELS.includes(t)), day.date + " 的待办标签无效");
       day.labels = d.status === "留白" ? [] : [...new Set(labels.filter(t => t !== d.status))];
     }
+    let notes = strings(d.notes === undefined ? [] : d.notes, day.date + " 的备注");
+    if (day.product === "KBD" && day.date === "2026-12-28") notes = notes.filter(s => !oldTemplate(s,13,2665033352));
+    if (day.product === "KBD" && day.date === "2027-01-04") notes = notes.filter(s => !oldTemplate(s,10,2291478157));
     return { ...day, week: d.week, md: day.date.slice(5), dow: "周" + "日一二三四五六"[date.getUTCDay()],
-      notes: strings(d.notes === undefined ? [] : d.notes, day.date + " 的备注"), showcase: !!d.showcase };
+      notes, showcase: !!d.showcase };
   }).sort((a, b) => a.date.localeCompare(b.date));
   let previous = -Infinity;
   for (const w of data.weeks) {
@@ -737,7 +747,8 @@ function normalizeCalendar(input) {
       data.weeklyEdit[key] = list(items, "每周编辑清单").map(item => {
         const { t } = fields(item, "t", "编辑事项");
         check(t.trim() && (item.d === undefined || typeof item.d === "boolean"), "编辑事项或完成标记无效");
-        return { t, d: !!item.d };
+        const retired = key === "1" && sameDates && oldTemplate(t,79,2365432973);
+        return { t: retired ? t.replace(/：[^；]+；/, "：") : t, d: !!item.d };
       });
     }
   }
