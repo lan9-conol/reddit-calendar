@@ -7,7 +7,7 @@
 <meta name="description" content="Tony 的 Reddit 发帖日历：8 周 20 篇，一周同一个项目最多 1 篇，其余留空。可筛选、可搜索、可编辑、可分享协作。">
 <style>
 :root{
-  --conol-yellow:#FFE238; --conol-ink:#16180D;
+  --conol-yellow:#FFE238;
   --brand:#9f5400; --accent:#bf6900; --white:#ffffff; --bg:#f1f1f0; --line:#e3e3e2;
   --ink:color-mix(in srgb, var(--bg) 16%, black);
   --muted:color-mix(in srgb, var(--bg) 43%, black);
@@ -56,7 +56,7 @@ h3{font-size:16px}
 .top,.actions,.brand,nav,.title-line,#subtitle,#subtitle span,.cal-head,.filters,.filter-tools,#products,.side-head,footer,footer a,h2,.dialog-head,.bottom-actions,#tags{display:flex;align-items:center}
 .top{min-height:64px;gap:clamp(32px,5vw,88px)}
 .brand{gap:9px;font-weight:740;font-size:21px;letter-spacing:-.85px;color:var(--brand);line-height:1}
-.calendar-logo{color:var(--conol-ink)}
+.calendar-logo{color:var(--conol-yellow)}
 .brand span{color:var(--ink)}
 .brand b{color:var(--brand)}
 nav{align-self:stretch;gap:32px}
@@ -408,13 +408,13 @@ dialog select{appearance:auto}
   <div class="wrap top">
     <a class="brand" href="#calendar" aria-label="Reddit Planner 发帖日历">
       <svg class="calendar-logo" viewBox="0 0 44 44" width="42" height="42" aria-hidden="true">
-        <rect x="2" y="7" width="40" height="35" rx="7" fill="var(--conol-yellow)"/>
+        <rect x="2" y="7" width="40" height="35" rx="7" fill="currentColor"/>
         <g stroke-linecap="round" fill="none">
           <path d="M11 6v5m11-5v5m11-5v5" stroke="white" stroke-width="7"/>
           <path d="M11 3v8m11-8v8m11-8v8" stroke="currentColor" stroke-width="4"/>
-          <path d="M16.5 31Q22 36 27.5 31" stroke="currentColor" stroke-width="2.7"/>
+          <path d="M16.5 31Q22 36 27.5 31" stroke="white" stroke-width="2.7"/>
         </g>
-        <g fill="currentColor"><circle cx="14.5" cy="23" r="2.35"/><circle cx="29.5" cy="23" r="2.35"/></g>
+        <g fill="white"><circle cx="14.5" cy="23" r="2.35"/><circle cx="29.5" cy="23" r="2.35"/></g>
       </svg>
       <span>Reddit <b>Planner</b></span>
     </a>
