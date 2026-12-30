@@ -13,8 +13,8 @@ function script(id) {
 const textContent = script("app-data");
 const defaults = JSON.parse(textContent);
 const document = { getElementById: id => id === "app-data" ? { textContent } : null };
-const { normalizeCalendar, safeUrl, scheduleConflict, reschedule } = runInNewContext(
-  script("calendar-core") + "\n;({ normalizeCalendar, safeUrl, scheduleConflict, reschedule })",
+const { normalizeCalendar, safeUrl, scheduleConflict, reschedule, postLabels, needsWork, flairFor } = runInNewContext(
+  script("calendar-core") + "\n;({ normalizeCalendar, safeUrl, scheduleConflict, reschedule, postLabels, needsWork, flairFor })",
   { document, URL, structuredClone }
 );
 const normalize = value => structuredClone(normalizeCalendar(value));
@@ -118,6 +118,7 @@ test("已发布帖子不能改期，Showcase 按目标日判断是否为周日",
   assert.throws(() => reschedule(days, post.date, target.date, post, { [post.date]: true }));
   const sunday = { ...target, date: "2027-01-10", md: "01-10", dow: "周日" };
   const showcase = { ...post, sub: "r/VibeCodeDevs", showcase: true };
+  assert.throws(() => reschedule(days, post.date, target.date, { ...post, flair: "Showcase Sunday" }), /周日/);
   const moved = reschedule([post, target, sunday], post.date, sunday.date, showcase);
   assert.equal(moved[2].showcase, true);
   assert.throws(() => reschedule(moved, sunday.date, target.date, moved[2]));
@@ -132,4 +133,82 @@ test("允许原位编辑，也能在空白日新建帖子", () => {
   assert.equal(created[1].date, empty.date);
   assert.equal(created[1].product, "Conol");
   assert.deepEqual(days, fixture());
+});
+
+test("导入保留合法的附加标签，拒绝格式错误或未知的标签", () => {
+  const [post] = fixture();
+  const read = labels => normalize({ days: [{ ...post, labels }] }).days[0];
+  const labels = ["补图", "补标题", "补正文", "补链接", "待验证", "问版主"];
+  assert.deepEqual(read(labels).labels, labels);
+  for (const invalid of ["补图", ["补图", 1], ["未知标签"]]) assert.throws(() => read(invalid));
+});
+
+test("审核、复核可以分别记录，复核也可作为附加任务", () => {
+  const [post] = fixture();
+  for (const status of ["审查", "复核"]) {
+    const d = normalize({ days:[{ ...post, status, labels:["复核", "补图"] }] }).days[0];
+    assert.deepEqual([...postLabels(d)], status === "审查" ? ["审查", "复核", "补图"] : ["复核", "补图"]);
+  }
+});
+
+test("主状态排在最前，重复标签仅显示一次，留白不显示标签", () => {
+  const labels = ["补标题", "补图", "补标题"];
+  assert.deepEqual([...postLabels({ status: "补图", labels })], ["补图", "补标题"]);
+  assert.deepEqual([...postLabels({ status: "新稿" })], ["新稿"]);
+  assert.deepEqual([...postLabels({ status: "留白", labels })], []);
+});
+
+test("待处理范围包含有附加任务的定稿和未定稿，排除已发布及留白", () => {
+  const draft = { status: "补图" }, final = { status: "定稿" }, labels = ["待验证"];
+  assert.equal(needsWork(draft, false), true);
+  assert.equal(needsWork(final, false), false);
+  assert.equal(needsWork({ ...final, labels }, false), true);
+  assert.equal(needsWork({ ...draft, labels }, true), false);
+  assert.equal(needsWork({ status: "留白", labels }, false), false);
+});
+
+test("改期时附加标签跟随帖子，原日期不残留标签", () => {
+  const [post, target] = fixture();
+  post.labels = ["问版主", "补链接"];
+  const [source, moved] = reschedule([post, target], post.date, target.date, post);
+  assert.deepEqual(structuredClone(moved.labels), ["问版主", "补链接"]);
+  assert.deepEqual(structuredClone(source.labels ?? []), []);
+});
+
+test("默认排期按版规显示 Flair，区分必选待核对、无可选项和未知", () => {
+  const expected = {
+    "2026-12-29": "Dev showcase", "2027-01-04": "Promotional",
+    "2027-01-10": "Showcase Sunday", "2027-01-17": "Showcase Sunday",
+    "2027-02-01": "必选，待核对", "2027-02-02": "无可选项", "2027-02-15": "SHOW IH"
+  };
+  const posts = defaults.days.filter(d => d.status !== "留白");
+  for (const date of Object.keys(expected)) assert.ok(posts.some(d => d.date === date), date);
+  for (const d of posts) assert.equal(flairFor(d, defaults.rules), expected[d.date] ?? "待核对", d.date);
+});
+
+test("板块名忽略大小写，手填 Flair 优先于版规", () => {
+  const rules = [{ sub: "r/Example", flair: "Promotional" }];
+  const post = { ...fixture()[0], sub: "r/EXAMPLE" };
+  assert.equal(flairFor(post, rules), "Promotional");
+  assert.equal(flairFor({ ...post, flair: "Discussion" }, rules), "Discussion");
+  assert.equal(flairFor(post, []), "待核对");
+});
+
+test("手填 Flair 可导入和改期，非字符串会被拒绝", () => {
+  const [post, target] = fixture();
+  const read = flair => normalize({ days: [{ ...post, flair }, target] }).days;
+  for (const value of [null, 1, ["Discussion"]]) assert.throws(() => read(value));
+  const days = read("Discussion");
+  assert.equal(days[0].flair, "Discussion");
+  const [source, moved] = reschedule(days, post.date, target.date, days[0]);
+  assert.equal(moved.flair, "Discussion");
+  assert.equal(source.flair ?? "", "");
+});
+
+test("旧数据只给未修改的原帖补齐待办标签，保留手动清空的结果", () => {
+  const { labels, ...legacy } = defaults.days.find(d => d.labels?.length);
+  const read = post => normalize({ days: [post] }).days[0].labels ?? [];
+  assert.deepEqual(read(legacy), labels);
+  assert.deepEqual(read({ ...legacy, labels: [] }), []);
+  assert.deepEqual(read({ ...legacy, title: "重新拟定的标题" }), []);
 });
