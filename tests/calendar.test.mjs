@@ -13,8 +13,8 @@ function script(id) {
 const textContent = script("app-data");
 const defaults = JSON.parse(textContent);
 const document = { getElementById: id => id === "app-data" ? { textContent } : null };
-const { normalizeCalendar, safeUrl, scheduleConflict, reschedule, postLabels, needsWork, flairFor } = runInNewContext(
-  script("calendar-core") + "\n;({ normalizeCalendar, safeUrl, scheduleConflict, reschedule, postLabels, needsWork, flairFor })",
+const { normalizeCalendar, safeUrl, scheduleConflict, reschedule, shiftCalendar, postLabels, needsWork, flairFor } = runInNewContext(
+  script("calendar-core") + "\n;({ normalizeCalendar, safeUrl, scheduleConflict, reschedule, shiftCalendar, postLabels, needsWork, flairFor })",
   { document, URL, structuredClone }
 );
 const normalize = value => structuredClone(normalizeCalendar(value));
@@ -253,4 +253,175 @@ test("旧数据只给未修改的原帖补齐待办标签，保留手动清空�
   assert.deepEqual(read(legacy), labels);
   assert.deepEqual(read({ ...legacy, labels: [] }), []);
   assert.deepEqual(read({ ...legacy, title: "重新拟定的标题" }), []);
+});
+
+// Copy results across the VM boundary before comparing objects with strict equality.
+const shift = (...args) => structuredClone(shiftCalendar(...args));
+
+test("顺延一周保留 56 天的原始间隔、留白、稿件、标签和笔记链接，预览不修改原排期", () => {
+  const source = structuredClone(defaults);
+  source.days[0].title = "编辑后的标题";
+  source.days[0].labels = ["复核", "补标题"];
+  source.days[2].notes = ["留白日也有工作安排"];
+  const before = structuredClone(source);
+  const { calendar, offset, issues } = shift(source, "2027-01-04", "2027-02-28");
+  assert.deepEqual(source, before);
+  assert.equal(offset, 7);
+  assert.deepEqual(issues, []);
+  assert.equal(calendar.days.length, 56);
+  assert.equal(calendar.weeks.length, 8);
+  assert.equal(calendar.weeks[0].range, "01-04 – 01-10");
+  for (const [i, day] of calendar.days.entries()) {
+    const old = source.days[i];
+    const date = new Date(Date.parse(old.date) + 7 * 86400000).toISOString().slice(0, 10);
+    assert.deepEqual(day, { ...old, date, md: date.slice(5) });
+  }
+  assert.deepEqual(normalize(calendar), calendar);
+});
+
+test("跨年提前一周能再移回原日期，周次与编辑待办可还原", () => {
+  const earlier = shift(defaults, "2026-12-21", "2027-02-14");
+  assert.equal(earlier.offset, -7);
+  assert.equal(earlier.calendar.days[7].date, "2026-12-28");
+  assert.match(earlier.calendar.weeklyEdit[1][0].t, /12-28/);
+  const { calendar } = shift(normalize(earlier.calendar), "2026-12-28", "2027-02-21");
+  assert.deepEqual(calendar.days, defaults.days);
+  assert.deepEqual(calendar.weeklyEdit, defaults.weeklyEdit);
+});
+
+test("从周二开始按自然周重排，周日限制和同周同项目冲突只提示，不擅自移动帖子", () => {
+  const { calendar, offset, issues } = shift(defaults, "2026-12-29", "2027-02-22");
+  assert.equal(offset, 1);
+  assert.equal(calendar.weeks.length, 9);
+  assert.equal(calendar.weeks[0].range, "12-29 – 01-03");
+  assert.deepEqual(calendar.days.filter(d => d.week === 1).map(d => d.dow),
+    ["周二", "周三", "周四", "周五", "周六", "周日"]);
+  assert.equal(calendar.days.at(-1).week, 9);
+  assert.equal(calendar.days.at(-1).dow, "周一");
+  assert.deepEqual(calendar.days.filter(d => d.showcase).map(d => d.date), ["2027-01-11", "2027-01-18"]);
+  for (const date of ["2027-01-11", "2027-01-18"]) {
+    assert.ok(issues.some(i => i.date === date && /周日|Showcase Sunday/.test(i.message)));
+  }
+  assert.ok(issues.some(i => i.date === "2027-01-13" && i.message.includes("OWT")));
+  assert.deepEqual(normalize(calendar), calendar);
+});
+
+test("平移经过闰日和月末时连续计日，不丢失一天", () => {
+  const { calendar, offset } = shift(defaults, "2028-02-28", "2028-04-23");
+  assert.equal(offset, 427);
+  assert.equal(calendar.days.length, 56);
+  assert.deepEqual(calendar.days.slice(0, 3).map(d => [d.date, d.md, d.dow]), [
+    ["2028-02-28", "02-28", "周一"], ["2028-02-29", "02-29", "周二"], ["2028-03-01", "03-01", "周三"]
+  ]);
+  assert.deepEqual(normalize(calendar), calendar);
+});
+
+test("清单中关联帖子的日期随稿件移动，勾选与手写说明保留", () => {
+  const source = structuredClone(defaults);
+  const custom = { t: "01-04 版本演示，保留 01.04 的会议记录", d: false };
+  source.weeklyEdit[1][0].d = true;
+  source.weeklyEdit[1].push({ t: "r/opensource（01.04 发）审核 · 新标题", d: true }, custom);
+  const { calendar } = shift(source, "2027-01-04", "2027-02-28");
+  const tasks = calendar.weeklyEdit[1];
+  assert.deepEqual(tasks[0], { t: defaults.weeklyEdit[1][0].t.replace("01-04", "01-11"), d: true });
+  assert.deepEqual(tasks[1], { t: defaults.weeklyEdit[1][1].t.replace("01-10", "01-17"), d: false });
+  assert.deepEqual(tasks[2], defaults.weeklyEdit[1][2]);
+  assert.deepEqual(tasks[3], { t: "r/opensource（01.11 发）审核 · 新标题", d: true });
+  assert.deepEqual(tasks[4], custom);
+});
+
+test("新旧范围重叠时，已发布标记跟随原稿，不串到新占用该日期的帖子", () => {
+  const done = { "2026-12-28": 1, "2027-01-04": 1 };
+  const finished = { 2: 1 };
+  const next = shift(defaults, "2027-01-04", "2027-02-28", done, finished);
+  assert.deepEqual(done, { "2026-12-28": 1, "2027-01-04": 1 });
+  assert.deepEqual(next.done, { "2027-01-04": 1, "2027-01-11": 1 });
+  assert.deepEqual(next.finished, finished);
+  const reversed = shift(next.calendar, "2026-12-28", "2027-02-21", next.done, next.finished);
+  assert.deepEqual(reversed.done, done);
+});
+
+test("跨两次平移后首尾周重新分组，同周待办合并，整周勾选跟随旧周首日", () => {
+  const source = shift(defaults, "2026-12-29", "2027-02-22").calendar;
+  source.weeklyEdit[2] = [{ t: "跟进原稿", d: true }];
+  source.weeklyEdit[9] = [{ t: "选下月的稿", d: false }];
+  const { calendar, finished, issues } = shift(source, "2027-01-04", "2027-02-28", {}, { 9: 1 });
+  assert.equal(calendar.weeks.length, 8);
+  assert.equal(calendar.weeklyEdit[1].length, 4);
+  assert.deepEqual(calendar.weeklyEdit[1].at(-1), source.weeklyEdit[2][0]);
+  assert.deepEqual(calendar.weeklyEdit[8], source.weeklyEdit[9]);
+  assert.deepEqual(finished, { 8: 1 });
+  assert.deepEqual(issues, []);
+});
+
+test("导入排期缺少某些日期时，按实际日期间隔补齐，不把后续稿件挤到前面", () => {
+  const source = structuredClone(defaults);
+  source.days.splice(2, 1);
+  const { calendar } = shift(normalize(source), "2027-01-04", "2027-02-28");
+  assert.equal(calendar.days[2].date, "2027-01-06");
+  assert.equal(calendar.days[2].status, "留白");
+  assert.equal(calendar.days[3].date, "2027-01-07");
+  assert.equal(calendar.days[3].url, defaults.days[3].url);
+});
+
+test("延长结束日期补出空白周，缩短只裁掉末尾留白", () => {
+  const { calendar, offset } = shift(defaults, "2026-12-28", "2027-03-01");
+  assert.equal(offset, 0);
+  assert.equal(calendar.days.length, 64);
+  assert.equal(calendar.weeks.length, 10);
+  assert.equal(calendar.days.at(-1).date, "2027-03-01");
+  assert.ok(calendar.days.slice(56).every(d => d.status === "留白" && !d.url && !d.notes.length));
+  assert.deepEqual(normalize(calendar), calendar);
+  const trimmed = shift(calendar, "2026-12-28", "2027-02-16").calendar;
+  assert.deepEqual(trimmed.days, defaults.days.slice(0, 51));
+  assert.deepEqual(normalize(trimmed), trimmed);
+});
+
+test("结束日早于平移后的最后一个帖子或留白日备注时拒绝裁剪", () => {
+  assert.throws(() => shift(defaults, "2027-01-04", "2027-02-22"));
+  const source = structuredClone(defaults);
+  source.days.at(-1).notes.push("留档备用");
+  assert.throws(() => shift(source, "2026-12-28", "2027-02-20"));
+  assert.deepEqual(source.days.at(-1).notes, ["留档备用"]);
+});
+
+test("最后一周即使没有发帖，也不能裁掉待办和整周完成标记", () => {
+  const source = shift(defaults, "2026-12-28", "2027-02-28").calendar;
+  assert.throws(() => shift(source, "2026-12-28", "2027-02-21", {}, { 9: 1 }));
+  source.weeklyEdit[9] = [{ t: "下一轮选题", d: true }];
+  assert.throws(() => shift(source, "2026-12-28", "2027-02-21"));
+});
+
+test("无效日期、非闰年的二月二十九日和倒置区间不能应用", () => {
+  for (const [start, end] of [
+    ["", "2027-03-01"], ["2026-12-28", ""], ["2027-02-29", "2027-05-15"],
+    ["2026-12-28", "2027-02-29"], ["2027-02-28", "2027-01-04"]
+  ]) assert.throws(() => shift(defaults, start, end));
+});
+
+test("跨周平移后重载并调回原日期，第二周待办和整周标记仍在第二周", () => {
+  const source = structuredClone(defaults);
+  source.weeklyEdit[2] = [{t:"跟进审核", d:true}];
+  for (let shiftDays = 1; shiftDays <= 6; shiftDays++) {
+    const start = "2026-12-" + (28 + shiftDays);
+    const newStart = shiftDays <= 3 ? start : "2027-01-0" + (shiftDays - 3);
+    const next = shift(source, newStart, "2027-02-" + (21 + shiftDays), {}, {2:1});
+    const back = shift(normalize(next.calendar), "2026-12-28", "2027-02-21", {}, next.finished);
+    assert.deepEqual(back.calendar.weeklyEdit, source.weeklyEdit);
+    assert.deepEqual(back.finished, {2:1});
+  }
+});
+
+test("调整一份日历时不清除范围外已有的本机标记", () => {
+  const done = { "2026-10-05":1, "2026-12-28":1 };
+  const finished = { 2:1, 10:1 };
+  const next = shift(defaults, "2027-01-04", "2027-02-28", done, finished);
+  assert.deepEqual(next.done, { "2026-10-05":1, "2027-01-04":1 });
+  assert.deepEqual(next.finished, finished);
+});
+
+test("拒绝导入落到其他周的待办基准日期", () => {
+  const input = structuredClone(defaults);
+  input.weeks[0].anchor = input.days[7].date;
+  assert.throws(() => normalize(input), /基准日期/);
 });
