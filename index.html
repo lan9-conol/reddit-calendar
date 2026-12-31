@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="base-uri 'none'; object-src 'none'; script-src-attr 'none'; form-action 'none'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Reddit 发帖日历 · 2026-12-28 → 2027-02-21</title>
 <meta name="description" content="Tony 的 Reddit 发帖日历：8 周 20 篇，一周同一个项目最多 1 篇，其余留空。可筛选、可搜索、可编辑、可分享协作。">
@@ -690,11 +691,12 @@ dialog select{appearance:auto}
     </ol>
     <input type="text" id="cloudUser" value="lan9-conol" readonly hidden autocomplete="username">
     <label>工作账号令牌<input id="cloudToken" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="github_pat_…" required></label>
-    <label class="remember" id="cloudRememberRow" hidden><input type="checkbox" id="cloudRemember">使用浏览器密码管理器记住授权</label>
+    <label class="remember" id="cloudRememberRow" hidden><input type="checkbox" id="cloudRemember">信任此浏览器，下次打开自动同步</label>
     <p class="muted" id="tokenHint">令牌仅用于直接访问 GitHub，关闭页面后需重新授权。</p>
     <div class="bottom-actions"><button type="button" class="text-btn" data-close>仅在本机编辑</button><button class="btn primary" id="cloudConnect" type="submit">开启自动同步</button></div>
   </form>
   <p id="cloudFrameNotice" class="muted" hidden>请在<a href="https://lan9-conol.github.io/reddit-calendar/" target="_blank" rel="noopener noreferrer">浏览器独立窗口</a>中开启自动同步。</p>
+  <p class="muted" id="deviceStatus" hidden></p>
   <div class="bottom-actions" id="cloudEditor" hidden>
     <button class="text-btn" type="button" id="cloudLogout">断开自动同步</button>
     <button class="btn primary" data-close type="button">完成</button>
@@ -1184,6 +1186,48 @@ function createCalendarRemote(fetcher = fetch) {
   return { read, verify, write };
 }
 </script>
+<script id="device-auth">
+// A separate record per grant lets a stale tab remove its own grant safely.
+function createDeviceAuth(indexedDB, crypto) {
+  async function access(mode, operation) {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open("reddit-calendar-editor", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("grants");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+      req.onblocked = () => reject(new Error("无法打开本机授权存储"));
+    });
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction("grants", mode);
+        const req = operation(tx.objectStore("grants"));
+        tx.oncomplete = () => resolve(req.result);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  const encode = text => new TextEncoder().encode(text);
+  const algorithm = (id, iv) => ({
+    name: "AES-GCM", iv, additionalData: encode("lan9-conol/reddit-calendar:" + id)
+  });
+  return {
+    async save(id, token) {
+      const key = await crypto.subtle.generateKey({name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const ciphertext = await crypto.subtle.encrypt(algorithm(id, iv), key, encode(token));
+      await access("readwrite", store => store.put({key, iv, ciphertext}, id));
+    },
+    async load(id) {
+      const record = await access("readonly", store => store.get(id));
+      if (!record) return null;
+      const {key, iv, ciphertext} = record;
+      const bytes = await crypto.subtle.decrypt(algorithm(id, iv), key, ciphertext);
+      return new TextDecoder().decode(bytes);
+    },
+    remove(id) { return access("readwrite", store => store.delete(id)); }
+  };
+}
+</script>
 <script id="cloud-saver">
 // One PUT at a time. A newer edit waits for the returned file revision.
 function createCloudSaver(remote, callbacks, delay = 450) {
@@ -1213,6 +1257,7 @@ function createCloudSaver(remote, callbacks, delay = 450) {
       // The latest edit is also a durable local draft. A retry needs a fresh read.
       pending = null;
       writing = false;
+      if (!token) return; // This tab disconnected while the request was in flight.
       failure = error;
       if (error.code === "auth") token = "";
       callbacks.failed(error);
@@ -1229,14 +1274,20 @@ function createCloudSaver(remote, callbacks, delay = 450) {
     get busy() { return writing || !!pending; },
     get error() { return failure; },
     get sha() { return version; },
-    async connect(value) {
+    async connect(value, current = () => true) {
       await remote.verify(value);
+      if (!current()) return null;
       const snapshot = await remote.read(value);
+      if (!current()) return null;
       if (!snapshot.sha) throw new Error("暂时无法验证云端版本。");
       token = value;
       return snapshot;
     },
-    disconnect() { if (!writing && !pending) token = ""; },
+    disconnect() {
+      clearTimeout(timer);
+      pending = null;
+      token = "";
+    },
     read() { return remote.read(token); }
   };
 }
@@ -1382,10 +1433,19 @@ let lastSnapshot = null;
 
 const canAuthorize = cloudEnabled && window.self === window.top;
 const CACHE_KEY = "rcal-cloud-v1", REMEMBER_KEY = "rcal-auto-editor-v1", BACKUP_KEY = "rcal-previous-local-v1";
-const canRemember = canAuthorize && !!window.PasswordCredential && !!navigator.credentials?.store;
+const deviceAuth = (() => {
+  try {
+    if (canAuthorize && window.indexedDB && window.crypto?.subtle && window.crypto.randomUUID)
+      return createDeviceAuth(window.indexedDB, window.crypto);
+  } catch {} // A browser with storage disabled can still use a session.
+  return null;
+})();
+const isGrant = id => /^device:[0-9a-f-]{36}$/.test(id);
+let authEpoch = 0, activeGrant = null, restoring = false, queuedBase = null, recoveryMessage = "";
+let reconnectTimer, reconnectCount = 0;
 const saver = cloudEnabled ? createCloudSaver(createCalendarRemote(), {
   failed(error) {
-    if (error.code === "auth") forgetEditor();
+    if (error.code === "auth") forgetEditor(activeGrant);
     updateSaved();
   },
   synced(result, snapshot, more) {
@@ -1441,7 +1501,7 @@ function renderCloud() {
   const problem = cloudError || saver.error?.message || "";
   const dirty = local || unsaved;
   const display = shared ? "分享快照" : saver.busy || publishing ? "同步中…" :
-    verifying ? "验证中…" : reading ? "读取中…" :
+    restoring ? "自动连接中…" : verifying ? "验证中…" : reading ? "读取中…" :
     saver.error ? "未同步" : cloudChanged ? "云端有更新" : dirty ? "本机草稿" :
     cloudError || !latest ? "离线查看" : latest.mirror ? "云端副本" :
     saver.connected ? "已同步" : "云端排期";
@@ -1456,19 +1516,24 @@ function renderCloud() {
     unsaved ? "本机未能保存，请先导出备份。" :
     cloudChanged ? "云端有更新。请检查新版本后再同步，当前内容已保留。" :
     problem ? problem + (dirty ? " 草稿仍在本机。" : " 当前显示上次可用的版本。") :
+    recoveryMessage ? recoveryMessage :
     dirty ? "当前修改仅在本机。其他人从 Conol 打开时仍会看到上次同步的排期。" :
     draft ? "已显示云端排期。此浏览器还有一份未同步的本机草稿。" :
     latest?.mirror ? "正在查看备用副本，可能稍有延迟。" : "";
   $("cloudStrip").hidden = !message;
   $("cloudMessage").textContent = message;
   $("cloudAction").textContent = dirty && !saver.connected ? "开启同步" : draft ? "查看草稿" : "查看详情";
-  showMessage($("cloudError"),problem);
+  showMessage($("cloudError"),problem || recoveryMessage);
   $("cloudReload").disabled = !!busy || shared || unsaved;
-  $("cloudForm").hidden = !canAuthorize || saver.connected || shared;
+  $("cloudForm").hidden = !canAuthorize || saver.connected || shared || restoring;
   $("cloudFrameNotice").hidden = canAuthorize || shared;
-  $("cloudRememberRow").hidden = !canRemember;
+  $("cloudRememberRow").hidden = !deviceAuth;
   $("cloudConnect").disabled = !!busy;
-  $("cloudEditor").hidden = !saver.connected;
+  const trusted = canAuthorize && isGrant(read(REMEMBER_KEY));
+  $("cloudEditor").hidden = !saver.connected && !trusted;
+  showMessage($("deviceStatus"), !saver.connected ? "" : trusted
+    ? "已信任此浏览器。从 Conol 打开原链接会自动连接。断开后将清除此浏览器的自动授权。"
+    : "当前页面已连接。要在下次打开时自动连接，请重新授权并勾选「信任此浏览器」。");
   $("cloudLogout").disabled = !!busy;
   $("cloudDraftPanel").hidden = !(draft || dirty) || shared;
   $("draftDetails").textContent = draft || dirty ? calendarSummary(draft?.calendar || data) : "";
@@ -1489,14 +1554,40 @@ $("cloudBtn").onclick = $("cloudAction").onclick = viewCloud;
 $("cloudDialog").onclose = () => { $("cloudToken").value = ""; };
 $("cloudRemember").onchange = () => {
   $("tokenHint").textContent = $("cloudRemember").checked
-    ? "仅在自己的设备上使用。浏览器允许时，下次打开会自动连接。"
+    ? "令牌将加密保存在此浏览器。使用这个浏览器配置的人都能修改排期，请勿在公用设备上勾选。"
     : "令牌仅用于直接访问 GitHub，关闭页面后需重新授权。";
 };
-function forgetEditor() {
-  try { localStorage.removeItem(REMEMBER_KEY); } catch {}
+function stopEditor() {
+  authEpoch++;
+  activeGrant = null;
+  clearTimeout(reconnectTimer);
+  reconnectCount = 0;
+  restoring = verifying = false;
+  queuedBase = null;
+  recoveryMessage = "";
   saver.disconnect();
   $("cloudRemember").checked = false;
   $("cloudRemember").onchange();
+}
+function forgetEditor(expected = read(REMEMBER_KEY)) {
+  const previous = read(REMEMBER_KEY);
+  stopEditor();
+  if (!previous || previous !== expected) return;
+  try { localStorage.removeItem(REMEMBER_KEY); } catch {}
+  if (deviceAuth && isGrant(previous)) deviceAuth.remove(previous).catch(() =>
+    toast("请通过浏览器设置清除此站点的数据，移除本机授权"));
+}
+async function trustBrowser(value, current) {
+  const previous = read(REMEMBER_KEY);
+  const id = "device:" + crypto.randomUUID();
+  await deviceAuth.save(id, value);
+  if (!current() || read(REMEMBER_KEY) !== previous || !write(REMEMBER_KEY, id)) {
+    await deviceAuth.remove(id);
+    return false;
+  }
+  if (isGrant(previous)) deviceAuth.remove(previous).catch(() => {});
+  activeGrant = id;
+  return true;
 }
 $("cloudLogout").onclick = () => {
   if (!saver || cloudBusy()) return;
@@ -1504,36 +1595,87 @@ $("cloudLogout").onclick = () => {
   updateSaved();
   toast("已断开自动同步，后续修改仅保存在本机");
 };
-async function connectEditor(value, remember, automatic = false) {
-  if (!canAuthorize || cloudBusy() || shared || saver.connected) return;
+function resumeEditor() {
+  const grant = read(REMEMBER_KEY);
+  if (!canAuthorize || shared || saver.connected || (!isGrant(grant) && grant !== "1")) return false;
+  return connectEditor("", false, grant);
+}
+function scheduleReconnect() {
+  clearTimeout(reconnectTimer);
+  if (reconnectCount >= 3) return;
+  reconnectTimer = setTimeout(() => {
+    if (cloudBusy()) return scheduleReconnect();
+    if (!document.hidden) resumeEditor();
+  }, [3000, 10000, 30000][reconnectCount++]);
+}
+async function connectEditor(value, remember, grant = null) {
+  if (!canAuthorize || cloudBusy() || shared || saver.connected) return false;
+  const epoch = ++authEpoch, pageId = loadId;
+  const current = () => epoch === authEpoch && pageId === loadId && !shared &&
+    (!grant || read(REMEMBER_KEY) === grant);
   verifying = true;
-  cloudError = "";
+  restoring = !!grant;
+  cloudError = recoveryMessage = "";
   renderCloud();
   try {
-    const result = await saver.connect(value);
+    if (isGrant(grant)) {
+      try { value = await deviceAuth?.load(grant); } catch { value = null; }
+      if (!current()) return false;
+      if (!value) {
+        recoveryMessage = "未能读取本机授权，请检查浏览器的网站数据设置或重新连接。";
+        return false;
+      }
+    } else if (grant === "1") {
+      // Older versions used Chrome's password manager. Keep that consent separate.
+      const saved = await navigator.credentials?.get({password:true,mediation:"silent"}).catch(() => null);
+      if (!current()) return false;
+      if (saved?.type !== "password" || saved.id !== "lan9-conol") {
+        recoveryMessage = "点击云朵，选择已保存的工作账号并勾选「信任此浏览器」，以后打开会自动同步。";
+        return false;
+      }
+      value = saved.password;
+    }
+    const result = await saver.connect(value, current);
+    if (!result || !current()) return false;
+    activeGrant = grant;
     cacheRemote(result);
-    if (remember && canRemember) {
-      try {
-        await navigator.credentials.store(new PasswordCredential({
-          id:"lan9-conol", name:"Reddit 发帖日历", password:value
-        }));
-        write(REMEMBER_KEY,"1");
-      } catch { toast("本次授权有效，浏览器未记住授权"); }
+    reconnectCount = 0;
+    clearTimeout(reconnectTimer);
+    if (remember && deviceAuth) {
+      let stored = false;
+      try { stored = await trustBrowser(value, current); } catch {}
+      if (!current()) return false;
+      if (!stored) recoveryMessage = "当前页面已连接，但浏览器未能保存自动授权。";
     }
     if (!shared && !local && !unsaved && !editingInProgress() && saver.sha !== result.sha) {
       showRemote(result);
     } else if (saver.sha !== result.sha) {
       cloudChanged = true;
     }
-    if (!automatic && !local && !localDraft() && !cloudChanged) {
-      $("cloudDialog").close();
-      toast("已连接工作账号，之后的排期修改会自动同步");
+    // Only edits made in this tab against the verified base can be sent on resume.
+    if (grant && queuedBase === result.sha && saver.sha === result.sha &&
+        local && !manualDraft && !unsaved && !cloudChanged && !staleData()) {
+      saver.enqueue(data);
     }
+    queuedBase = null;
+    if (!grant && !local && !localDraft() && !cloudChanged && !recoveryMessage) {
+      $("cloudDialog").close();
+      toast(remember ? "已信任此浏览器，下次打开自动同步" : "工作账号已连接，当前页面会自动同步");
+    }
+    return true;
   } catch (error) {
-    if (automatic && error.code === "auth") forgetEditor();
-    cloudError = error.message;
+    if (!current()) return false;
+    if (!grant) cloudError = error.message;
+    else if (error.code === "auth") {
+      forgetEditor(grant);
+      recoveryMessage = "工作账号授权已失效，请重新连接。未同步的修改保留在本机。";
+    } else {
+      recoveryMessage = "自动连接暂时失败，修改会先保留在本机。";
+      if (isGrant(grant) && ["network","rate"].includes(error.code)) scheduleReconnect();
+    }
+    return false;
   } finally {
-    verifying = false;
+    if (epoch === authEpoch) verifying = restoring = false;
     updateSaved();
   }
 }
@@ -1543,19 +1685,12 @@ $("cloudForm").onsubmit = e => {
   $("cloudToken").value = "";
   connectEditor(token, $("cloudRemember").checked);
 };
-async function resumeEditor() {
-  if (!canRemember || shared || saver.connected || read(REMEMBER_KEY) !== "1") return;
-  try {
-    const credential = await navigator.credentials.get({password:true,mediation:"silent"});
-    if (credential?.type === "password" && credential.id === "lan9-conol" && read(REMEMBER_KEY) === "1")
-      await connectEditor(credential.password,false,true);
-  } catch {}
-}
 function editingInProgress() {
   return drag || [...taskDrafts.values()].some(text => text.trim()) || document.activeElement?.isContentEditable ||
     document.querySelector("dialog[open]:not(#cloudDialog)");
 }
 function showRemote(result) {
+  queuedBase = null;
   saver.bind(result?.sha || null);
   data = result ? cloneData(result.calendar) : cloneData(DEFAULT_DATA);
   manualDraft = local = shared = unsaved = false;
@@ -1570,11 +1705,14 @@ async function pullCloud(explicit = false) {
   }
   const snapshotId = loadId;
   const before = lastSnapshot;
+  const editorEpoch = authEpoch, authenticated = saver.connected;
   reading = true;
   renderCloud();
   try {
     const result = await saver.read();
-    if (snapshotId !== loadId || shared) return;
+    if (snapshotId !== loadId || shared || editorEpoch !== authEpoch) return;
+    // Keep a versioned base during reconnect. A delayed mirror is never safe to edit against.
+    if (result.mirror && saver.sha && isGrant(read(REMEMBER_KEY)) && canAuthorize) return;
     cacheRemote(result);
     if (before !== lastSnapshot || editingInProgress() || saver.busy || unsaved || (local && !explicit)) {
       cloudChanged = result.sha !== saver.sha;
@@ -1584,14 +1722,16 @@ async function pullCloud(explicit = false) {
     else lastSnapshot = read(DATA_KEY);
     if (explicit) toast("已读取云端排期");
   } catch (error) {
-    if (error.code === "auth") forgetEditor();
-    if (snapshotId === loadId) cloudError = error.message;
+    if (editorEpoch !== authEpoch || snapshotId !== loadId) return;
+    if (authenticated && error.code === "auth") forgetEditor(activeGrant);
+    cloudError = error.message;
   } finally {
-    reading = false;
+    if (snapshotId === loadId) reading = false;
     updateSaved();
   }
 }
-$("cloudReload").onclick = () => pullCloud(true);
+$("cloudReload").onclick = () => !saver.connected && isGrant(read(REMEMBER_KEY)) && canAuthorize
+  ? resumeEditor() : pullCloud(true);
 $("draftExport").onclick = () => download("reddit-calendar-draft.json",
   JSON.stringify(localDraft()?.calendar || data,null,2),"application/json");
 $("previousDraft").onclick = () => {
@@ -1611,10 +1751,12 @@ $("draftRestore").onclick = () => {
 };
 $("cloudSend").onclick = async () => {
   if (!saver?.connected || cloudBusy() || shared || unsaved || !local || staleData()) return;
+  const editorEpoch = authEpoch;
   publishing = true;
   renderCloud();
   try {
     const result = await saver.read();
+    if (editorEpoch !== authEpoch || !saver.connected) return;
     cacheRemote(result);
     if (staleData() || !local || shared) return;
     const same = JSON.stringify(data) === JSON.stringify(result.calendar);
@@ -1632,7 +1774,8 @@ $("cloudSend").onclick = async () => {
     $("cloudDialog").close();
     if (!same) saver.flush();
   } catch (error) {
-    if (error.code === "auth") forgetEditor();
+    if (editorEpoch !== authEpoch) return;
+    if (error.code === "auth") forgetEditor(activeGrant);
     cloudError = error.message;
   } finally { publishing = false; updateSaved(); }
 };
@@ -1678,7 +1821,10 @@ function saveData(privateCopy = false) {
     history.replaceState(null, "", location.pathname + location.search);
     showMessage($("notice"), "");
   }
-  if (!manualDraft && !cloudChanged && !verifying && !publishing) saver?.enqueue(data);
+  if (!manualDraft && !cloudChanged && !publishing && saver) {
+    if (!verifying && saver.connected) saver.enqueue(data);
+    else if (canAuthorize && (restoring || isGrant(read(REMEMBER_KEY)))) queuedBase = saver.sha;
+  } else queuedBase = null;
   updateSaved();
   return true;
 }
@@ -1763,8 +1909,8 @@ function openRange() {
   weekSnapshot = read(WEEKDONE_KEY);
   resetRange();
   $("rangeSync").hidden = !saver;
-  $("rangeSync").textContent = saver?.connected && !shared && !manualDraft && !cloudChanged && !saver.error && saver.sha
-    ? "应用后自动同步，Conol 原链接会显示新日期。"
+  $("rangeSync").textContent = (saver?.connected || restoring) && !shared && !manualDraft && !cloudChanged && !saver.error && saver.sha
+    ? (restoring ? "正在自动连接。云端版本一致时会同步新日期。" : "应用后自动同步，Conol 原链接会显示新日期。")
     : "应用后先存本机。点击顶部云朵可把这份排期同步到 Conol 原链接。";
   $("rangeDialog").showModal();
   $("rangeDialog").scrollTop = 0;
@@ -2726,12 +2872,15 @@ $("copyShare").onclick = async () => {
 };
 let loadId = 0;
 async function loadCalendar() {
-  const id = ++loadId;
   const hash = location.hash.slice(1);
-  if (saver?.busy) {
+  if (saver?.busy || publishing) {
     toast("正在同步，请稍后再切换排期");
     return;
   }
+  const id = ++loadId;
+  if (verifying) stopEditor();
+  clearTimeout(reconnectTimer);
+  queuedBase = null;
   let incoming, message = "";
   if (hash.startsWith("data=")) {
     try {
@@ -2748,27 +2897,17 @@ async function loadCalendar() {
   if (!incoming && saver) {
     const cache = readCache();
     latest = cache;
-    reading = true;
-    cloudError = "";
+    reading = false;
+    cloudError = recoveryMessage = "";
     cloudChanged = false;
     showRemote(cache);
     showMessage($("notice"), message);
-    try {
-      const result = await saver.read();
-      if (id !== loadId) return;
-      cacheRemote(result);
-      if (!local && !unsaved && !saver.busy && !editingInProgress()) {
-        if (result.sha !== saver.sha || !result.sha) showRemote(result);
-      } else cloudChanged = result.sha !== saver.sha;
-    } catch (error) {
-      if (id !== loadId) return;
-      if (error.code === "auth") forgetEditor();
-      cloudError = error.message;
-    } finally {
-      if (id === loadId) { reading = false; updateSaved(); }
-    }
+    // A trusted editor reads the real revision on connect, without first waiting
+    // for the public API (which may only return an unversioned mirror).
+    const restored = await resumeEditor();
     if (id !== loadId) return;
-    if (!local && !unsaved) resumeEditor();
+    if (!restored && !saver.busy && !local && !unsaved) await pullCloud();
+    if (id !== loadId) return;
   } else if (!incoming) {
     const raw = lastSnapshot;
     if (raw) {
@@ -2791,8 +2930,8 @@ async function loadCalendar() {
 }
 window.addEventListener("hashchange", loadCalendar);
 window.addEventListener("storage", e => {
-  if (saver && e.key === REMEMBER_KEY && e.newValue === null) {
-    if (!saver.busy) saver.disconnect();
+  if (saver && (e.key === REMEMBER_KEY || e.key === null)) {
+    if (e.newValue === null || isGrant(e.oldValue)) stopEditor();
     return updateSaved();
   }
   if (e.key === DONE_KEY || e.key === WEEKDONE_KEY) {
@@ -2850,6 +2989,10 @@ function updateDate() {
 }
 function refreshWhenVisible() {
   updateDate();
+  if (canAuthorize && !shared && !saver.connected && isGrant(read(REMEMBER_KEY))) {
+    if (!cloudBusy()) resumeEditor();
+    return;
+  }
   if (saver && !local && !shared && !document.querySelector("dialog[open]") &&
       (cloudChanged || cloudError || Date.now() - lastRead > 30000)) pullCloud();
 }
@@ -2858,9 +3001,9 @@ document.addEventListener("visibilitychange", () => {
   else refreshWhenVisible();
 });
 window.addEventListener("pageshow", e => { if (e.persisted) refreshWhenVisible(); });
-window.addEventListener("online", refreshWhenVisible);
+window.addEventListener("online", () => { reconnectCount = 0; refreshWhenVisible(); });
 window.addEventListener("beforeunload", e => {
-  if (!saver?.busy) return;
+  if (!saver?.busy && !queuedBase) return;
   saver.flush();
   e.preventDefault();
   e.returnValue = true;
