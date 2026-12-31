@@ -13,21 +13,22 @@ const source = [
   section('<script id="cloud-saver">', "</script>").replace(/^<script[^>]*>/, ""),
   section("let lastSnapshot =", "const labelIcons ="),
   section("let loadId =", "function updateDate()"),
-  section("async function pairingCode()", "async function manageMembers("),
-  "({loadCalendar, resumeEditor, pullCloud, pairingCode, canEdit, saveData, saver, REMEMBER_KEY, CACHE_KEY, PENDING_KEY, MEMBER_KEY})"
+  section("async function loginMember(", "async function manageMembers("),
+  "({loadCalendar, resumeEditor, pullCloud, loginMember, signOutEditor, canEdit, saveData, saver, REMEMBER_KEY, CACHE_KEY, MEMBER_KEY})"
 ].join("\n");
 const base = "a".repeat(40), next = "b".repeat(40);
 const grant = "device:00000000-0000-4000-8000-000000000001";
 const memberToken = "rcm." + "b".repeat(64);
+const workEmail = "editor@conol.ai";
 const isMemberToken = value => /^rcm\.[a-f0-9]{64}$/.test(value);
 const plan = title => ({ days: [{ date: "2027-01-01", title }] });
 const snapshot = { sha: base, calendar: plan("原排期") };
 const failure = code => Object.assign(new Error(code), { code });
 
 // Run the page's real startup, edit and storage event handlers without a browser or network.
-function fixture({ hash = "", verify, read, role = "owner" } = {}) {
-  const store = new Map(), nodes = new Map(), events = {};
-  const credentials = new Map();
+function fixture({ hash = "", verify, verifyCode, read, role = "owner", saved } = {}) {
+  const store = saved?.store ?? new Map(), nodes = new Map(), events = {};
+  const credentials = saved?.credentials ?? new Map();
   const calls = [], writes = [], removed = [];
   const get = key => store.get(key) ?? null;
   const window = {
@@ -40,6 +41,12 @@ function fixture({ hash = "", verify, read, role = "owner" } = {}) {
   window.self = window.top = window;
   const remote = {
     async verify(token) { calls.push("verify"); await verify?.(token); },
+    async verifyCode(email, code, token) {
+      calls.push("verifyCode");
+      if (!verifyCode) throw failure("auth");
+      return verifyCode(email, code, token);
+    },
+    async logout() { calls.push("logout"); },
     async read(token) {
       calls.push(token ? "authorized" : "public");
       return read ? read(token) : snapshot;
@@ -56,13 +63,13 @@ function fixture({ hash = "", verify, read, role = "owner" } = {}) {
     localStorage: { getItem: get, setItem: store.set.bind(store), removeItem: store.delete.bind(store) },
     read: get, write: (key, value) => store.set(key, value),
     $(id) {
-      if (!nodes.has(id)) nodes.set(id, { dataset: {}, value: "" });
+      if (!nodes.has(id)) nodes.set(id, { dataset: {}, value: "", close() {} });
       return nodes.get(id);
     },
     dateText: String, isPost: () => true, findDay: () => null, decodeShare: async () => plan("快照"),
-    showMessage() {}, refreshData() {}, setTimeout() {}, clearTimeout() {}, toast() {},
+    showMessage() {}, refreshData() {}, setTimeout() {}, clearTimeout() {}, toast() {}, confirm: () => true,
     createCalendarRemote: () => remote, createTeamRemote: git => git,
-    applyEditAccess() {}, isMemberToken, memberId: () => "c".repeat(32),
+    applyEditAccess() {}, isMemberToken,
     teamHex: bytes => Buffer.from(bytes).toString("hex"),
     createDeviceAuth: () => ({
       async load(id) { calls.push("load"); return credentials.get(id) ?? null; },
@@ -71,12 +78,12 @@ function fixture({ hash = "", verify, read, role = "owner" } = {}) {
     })
   };
   const app = runInNewContext(source, page);
-  if (role !== "guest") {
+  if (!saved && role !== "guest") {
     store.set(app.REMEMBER_KEY, grant);
     credentials.set(grant, role === "owner" ? "mock-editor" : memberToken);
     if (role === "member") store.set(app.MEMBER_KEY, grant);
   }
-  store.set(app.CACHE_KEY, JSON.stringify(snapshot));
+  if (!saved) store.set(app.CACHE_KEY, JSON.stringify(snapshot));
   function edit(title, imported = false) {
     assert.ok(app.canEdit(), "编辑前应有编辑权限");
     page.data.days[0].title = title;
@@ -148,47 +155,63 @@ test("访客原链接和分享快照只读，快照不读取已有授权", async
   }
 });
 
-test("申请未获批准时保留配对凭据，批准后重开自动恢复编辑权限", async () => {
-  let approved = false;
+test("工作邮箱验证码错误时只读，验证成功后同一浏览器重新打开无需再次收信", async () => {
+  const code = "01234567";
+  let approved;
   const t = fixture({
     role: "guest",
+    verifyCode(email, value, token) {
+      if (email !== workEmail || value !== code) throw failure("expired");
+      approved = token;
+      return snapshot;
+    },
     read(token) {
-      if (token && (!approved || token !== memberToken)) throw failure("auth");
+      if (token && token !== approved) throw failure("auth");
       return snapshot;
     }
   });
   await t.loadCalendar();
-  assert.equal(await t.pairingCode(), "c".repeat(32));
-  const pending = t.store.get(t.PENDING_KEY);
-  assert.ok(pending);
-  assert.equal(t.credentials.get(pending), memberToken);
-  assert.ok(!JSON.stringify([...t.store]).includes(memberToken));
-  await t.loadCalendar();
+  await assert.rejects(t.loginMember(workEmail, "99999999"), { code: "expired" });
   assert.ok(!t.canEdit());
   assert.equal(t.saver.connected, false);
-  assert.equal(t.store.get(t.PENDING_KEY), pending);
-  assert.equal(t.credentials.get(pending), memberToken);
+  assert.equal(t.credentials.size, 0);
   assert.equal(t.store.has(t.REMEMBER_KEY), false);
+  assert.equal(t.saveData(), false);
   assert.deepEqual(t.writes, []);
 
-  approved = true;
-  const opening = t.loadCalendar();
-  assert.ok(!t.canEdit(), "申请者必须先等待云端验证");
-  await opening;
+  assert.equal(await t.loginMember(workEmail, code), true);
+  assert.equal(approved, memberToken);
   const active = t.store.get(t.REMEMBER_KEY);
   assert.ok(active);
   assert.equal(t.store.get(t.MEMBER_KEY), active);
-  assert.equal(t.store.has(t.PENDING_KEY), false);
   assert.equal(t.credentials.get(active), memberToken);
+  const stored = JSON.stringify([...t.store]);
+  for (const secret of [memberToken, workEmail, code]) assert.ok(!stored.includes(secret));
   assert.ok(t.saver.connected && t.canEdit());
   assert.equal(t.saver.role, "editor");
   assert.deepEqual(t.writes, []);
-  t.edit("成员修改");
-  await t.saver.flush();
-  assert.deepEqual(t.writes, [[memberToken, base, "成员修改"]]);
+
+  const reopened = fixture({ saved: t });
+  const opening = reopened.loadCalendar();
+  assert.ok(!reopened.canEdit());
+  await opening;
+  assert.deepEqual(reopened.calls, ["load", "verify", "authorized"]);
+  assert.equal(reopened.saver.role, "editor");
+  reopened.edit("成员修改");
+  await reopened.saver.flush();
+  assert.deepEqual(reopened.writes, [[memberToken, base, "成员修改"]]);
+
+  await reopened.signOutEditor();
+  assert.equal(reopened.calls.at(-1), "logout");
+  assert.equal(reopened.credentials.size, 0);
+  assert.ok(!reopened.canEdit());
+  const guest = fixture({ saved: reopened });
+  await guest.loadCalendar();
+  assert.deepEqual(guest.calls, ["public"]);
+  assert.equal(guest.saver.role, "viewer");
 });
 
-test("成员离线重开时保留配对信息，缓存不能代替权限验证", async () => {
+test("成员离线重开时保留登录信息，缓存不能代替权限验证", async () => {
   const t = fixture({ role: "member", read() { throw failure("network"); } });
   await t.loadCalendar();
   assert.ok(!t.canEdit());
@@ -197,6 +220,24 @@ test("成员离线重开时保留配对信息，缓存不能代替权限验证",
   assert.equal(t.store.get(t.MEMBER_KEY), grant);
   assert.deepEqual(t.removed, []);
   assert.deepEqual(t.writes, []);
+});
+
+test("邮箱验证先于访客读取完成时，旧的只读响应不能覆盖成员看到的最新排期", async () => {
+  let finishRead;
+  const t = fixture({
+    role: "guest",
+    read: () => new Promise(resolve => { finishRead = resolve; }),
+    verifyCode: () => ({ sha: next, calendar: plan("最新排期") })
+  });
+  const opening = t.loadCalendar();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(typeof finishRead, "function");
+  assert.equal(await t.loginMember(workEmail, "01234567"), true);
+  finishRead(snapshot);
+  await opening;
+  assert.equal(t.saver.role, "editor");
+  assert.equal(t.saver.sha, next);
+  assert.equal(JSON.parse(t.store.get(t.CACHE_KEY)).sha, next);
 });
 
 test("成员恢复期间只读，管理员移除后立即失去编辑权限", async () => {

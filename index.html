@@ -69,15 +69,20 @@ nav button[aria-current]::after{content:"";height:3px;background:var(--accent);p
 #teamDialog h2{gap:9px}
 #teamDialog h2 .icon{color:var(--brand);width:21px;height:21px}
 #teamDialog .bottom-actions{margin-top:14px}
-#teamDialog .bottom-actions .muted{margin-right:auto;flex:1;min-width:170px}
+#teamDialog .team-field{display:flex;gap:10px;align-items:center;margin-top:5px}
+#teamDialog .team-field input{flex:1;margin:0;min-width:0}
+#teamDialog .team-field button{flex:none}
+#teamDialog input[readonly]{background:var(--soft);color:var(--muted)}
+#teamDialog #teamCode{letter-spacing:.26em;font-variant-numeric:tabular-nums}
+#teamCode::placeholder{letter-spacing:normal}
+#teamDialog #teamHint,#teamDialog #teamSent{margin:10px 0 0}
+#teamDialog #teamSent{color:#277052}
 #teamListHead{border-top:1px solid var(--line);margin-top:20px;padding-top:16px;font-size:14px}
 #teamList{list-style:none;margin:5px 0 0;padding:0;max-height:30vh;overflow:auto}
 #teamList li{display:flex;align-items:center;gap:12px;margin:0;padding:9px 1px}
 #teamList li+li{border-top:1px solid var(--line)}
 #teamList small{display:block;color:var(--muted);font-size:12px}
 #teamList button{margin-left:auto;flex:none}
-#teamCodeBox{display:flex;align-items:center;gap:10px;padding:13px 14px;border-radius:10px;background:var(--tint)}
-#teamCodeBox code{flex:1;user-select:all;color:var(--brand);font-size:14px}
 #teamLogin{font-weight:400;color:var(--muted)}
 #teamDialog :is(#teamStatus,#teamError,#teamEmpty){margin:12px 0 0}
 #teamStatus:empty{display:none}
@@ -193,7 +198,7 @@ body.moving,body.moving *{cursor:grabbing!important;user-select:none}
 .blank .date{color:var(--muted)}
 .blank .add{margin:auto;opacity:0;color:var(--accent)}
 .blank:hover .add,.blank:focus-visible .add,.editing .add{opacity:1}
-.post{display:flex;flex:1;flex-direction:column;gap:5px;padding:9px;border-radius:8px;min-width:0;border-left:3px solid var(--project);background:color-mix(in srgb,var(--project) 5%,white);font-size:12px;color:var(--ink)}
+.post{display:flex;flex:1;flex-direction:column;gap:5px;padding:9px 9px 9px 12px;border-radius:8px;min-width:0;background:color-mix(in srgb,var(--project) 5%,white);font-size:12px;color:var(--ink)}
 .post strong,.post span,.list-title,.weekly-title,.rule summary,.task-text{overflow-wrap:anywhere}
 .post .pill,.post .project-chip{padding-inline:5px;font-size:11.5px}
 .post strong{font-size:13px;font-weight:650;line-height:1.4;letter-spacing:-.1px}
@@ -410,7 +415,7 @@ dialog select{appearance:auto}
   .cal-head,.filters{padding-inline:16px}
   .layout{gap:16px}
   .day{padding:8px 5px;min-height:141px}
-  .post{padding:6px 5px}
+  .post{padding:6px 5px 6px 8px}
   #products button{padding-inline:7px}
   #products small{display:none}
   .day .date .week-code{font-size:10px}
@@ -511,7 +516,7 @@ dialog select{appearance:auto}
     <div class="actions">
       <button class="text-btn" id="memberBtn" type="button" hidden aria-haspopup="dialog" aria-controls="teamDialog">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1M15 5a3.5 3.5 0 0 1 0 6.5M18 14.5a5 5 0 0 1 3.5 4.8v.7"/></svg>
-        <span id="memberLabel">申请编辑</span>
+        <span id="memberLabel">成员登录</span>
       </button>
       <button id="cloudBtn" type="button" hidden aria-haspopup="dialog" aria-label="云端同步" title="云端同步"><i data-icon="cloud"></i><span id="cloudLabel" aria-live="polite">正在连接</span></button>
       <button class="btn" id="shareBtn" aria-label="分享排期"><i data-icon="share"></i><span>分享</span></button>
@@ -696,37 +701,45 @@ dialog select{appearance:auto}
     <button type="button" class="icon-btn" data-close aria-label="关闭"><i data-icon="close"></i></button>
   </div>
   <div id="teamOwner" hidden>
-    <p>请先核对发来识别码的成员身份。授权仅对生成识别码的浏览器生效。</p>
+    <p class="muted">添加工作邮箱后，成员可从 Conol 打开原链接，用邮箱验证码登录。其他人只能查看。</p>
     <form id="teamForm" autocomplete="off" hidden>
-      <label>成员备注<input id="teamName" required maxlength="24" placeholder="姓名，仅管理员可见"></label>
-      <label>浏览器识别码<input id="teamId" required spellcheck="false" autocapitalize="off" placeholder="粘贴成员发来的 32 位识别码"></label>
-      <div class="bottom-actions">
-        <span class="muted" id="teamHint"></span>
+      <label for="teamAddEmail">成员工作邮箱</label>
+      <div class="team-field">
+        <input id="teamAddEmail" type="email" required maxlength="254" spellcheck="false" autocapitalize="off" placeholder="name@company.com">
         <button class="btn primary" type="submit"><i data-icon="plus"></i>添加成员</button>
       </div>
+      <p class="muted" id="teamHint"></p>
     </form>
     <button class="text-btn" type="button" id="teamRetry" hidden>重新加载成员</button>
     <h3 id="teamListHead" hidden></h3>
     <p class="muted" id="teamEmpty" hidden>当前只有你能编辑排期。</p>
     <ul id="teamList" aria-labelledby="teamListHead"></ul>
   </div>
-  <div id="teamViewer" hidden>
-    <p>请把本机识别码私发给管理员，由管理员核对你的身份后授权。无需提供令牌。</p>
-    <button class="btn primary" type="button" id="teamGenerate">生成本机识别码</button>
-    <div id="teamCodeBox" hidden>
-      <code id="teamCode"></code>
-      <button class="text-btn" type="button" id="teamCopy">复制识别码</button>
+  <form id="teamViewer" hidden>
+    <p class="muted">请使用管理员已添加的工作邮箱。登录状态会保存在当前浏览器，请在个人设备上使用。</p>
+    <label for="teamEmail">工作邮箱</label>
+    <div class="team-field">
+      <input id="teamEmail" type="email" required maxlength="254" autocomplete="email" spellcheck="false" autocapitalize="off" placeholder="name@company.com">
+      <button class="text-btn" type="button" id="teamSwitch" hidden>切换邮箱</button>
     </div>
-    <p class="muted">获批后，用当前浏览器刷新页面或从 Conol 重新打开原链接，即可编辑并自动同步。</p>
+    <div id="teamVerifier" hidden>
+      <p class="muted" id="teamSent" role="status">如果该邮箱已获授权，你会收到一封含 8 位验证码的邮件。</p>
+      <label for="teamCode">邮箱验证码</label>
+      <div class="team-field">
+        <input id="teamCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" maxlength="8" placeholder="输入 8 位数字" required disabled>
+        <button type="button" id="teamResend" class="text-btn">重新发送</button>
+      </div>
+    </div>
     <div class="bottom-actions">
       <button class="text-btn" type="button" id="teamLogin">管理员登录</button>
-      <button class="btn" type="button" id="teamCheck">检查授权</button>
+      <button class="btn primary" type="submit" id="teamSubmit">发送验证码</button>
     </div>
-  </div>
+  </form>
   <div id="teamEditor" hidden>
-    <p>本浏览器已获编辑权限，排期修改会自动同步。</p>
+    <p>已登录，排期修改会自动同步。</p>
+    <p class="muted">浏览器保存登录状态后，下次从 Conol 打开原链接即可继续编辑。</p>
     <div class="bottom-actions">
-      <button class="text-btn" type="button" id="teamSignOut">退出本机编辑</button>
+      <button class="text-btn" type="button" id="teamSignOut">退出登录</button>
       <button class="btn primary" type="button" data-close>完成</button>
     </div>
   </div>
@@ -739,10 +752,10 @@ dialog select{appearance:auto}
     <div><strong id="cloudStatus"></strong><button type="button" id="cloudReload" class="text-btn">重新读取</button></div>
     <p id="cloudDetails" class="muted"></p>
   </div>
-  <p class="muted">持有链接的人都能查看排期。只有管理员和获准的浏览器能编辑。备注、原稿链接与每周待办也会公开，请勿填写私密信息。</p>
+  <p class="muted">持有链接的人都能查看排期。只有管理员和已登录的授权成员能编辑。备注、原稿链接与每周待办也会公开，请勿填写私密信息。</p>
   <div class="bottom-actions" id="guestActions" hidden>
     <button type="button" class="text-btn" id="adminAccess">管理员登录</button>
-    <button type="button" class="btn primary" id="requestAccess">申请编辑</button>
+    <button type="button" class="btn primary" id="requestAccess">成员登录</button>
   </div>
   <p role="alert" id="cloudError" hidden></p>
   <section id="cloudDraftPanel" hidden>
@@ -777,7 +790,7 @@ dialog select{appearance:auto}
 <dialog id="shareDialog" aria-labelledby="shareTitle">
   <div class="dialog-head"><h2 id="shareTitle">分享排期</h2><button class="icon-btn" data-close aria-label="关闭"><i data-icon="close"></i></button></div>
   <div class="switch" id="shareModes" hidden><button id="linkLive" aria-pressed="true">固定链接</button><button id="linkSnapshot" aria-pressed="false">当前快照</button></div>
-  <p id="shareText">链接包含当前排期、原稿链接和待办。只有获授权的浏览器可以编辑云端排期。</p>
+  <p id="shareText">链接包含当前排期、原稿链接和待办。只有管理员和已登录的授权成员可以编辑云端排期。</p>
   <input id="shareOut" aria-label="分享链接" readonly>
   <div class="bottom-actions"><span id="shareHint" role="status"></span><button class="btn primary" id="copyShare">复制链接</button></div>
 </dialog>
@@ -1277,16 +1290,15 @@ function teamHex(bytes) {
 async function teamDigest(value) {
   return teamHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
 }
-async function memberId(token) {
-  if (!isMemberToken(token)) throw new Error("无法读取本机识别码。");
-  return (await teamDigest(token)).slice(0,32);
-}
 function createTeamRemote(git, endpoint = TEAM_URL, fetcher = fetch) {
   const errors = {
-    auth:"该浏览器还没有编辑权限，或权限已被移除。",
+    auth:"登录已过期或编辑权限已被移除，请使用工作邮箱重新登录。",
     owner:"暂时无法核对管理员权限，请稍后重试。",
     invalid:"数据格式或大小超出限制，请检查后再试。",
-    duplicate:"此识别码已经添加。",
+    duplicate:"此工作邮箱已在成员名单中。",
+    email:"请输入有效的工作邮箱。",
+    expired:"验证码错误或已失效，请核对工作邮箱和最新收到的验证码。",
+    rate:"请求过于频繁，请稍后重试。",
     missing:"云端记录已变化，请刷新后重试。",
     conflict:"其他成员已更新排期。请先核对云端版本，避免覆盖对方的修改。",
     network:"无法连接团队云端，请检查网络后重试。"
@@ -1294,6 +1306,13 @@ function createTeamRemote(git, endpoint = TEAM_URL, fetcher = fetch) {
   function fail(code) { throw Object.assign(new Error(errors[code]),{code}); }
   const validSha = sha => typeof sha === "string" && /^[a-f0-9]{40}$/.test(sha);
   const validId = id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+  function mailbox(value) {
+    const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+    if (email.length > 254 || email.indexOf("@") > 64 ||
+        !/^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(email))
+      fail("email");
+    return email;
+  }
   async function rpc(action, params = {}) {
     if (params.token !== undefined && !/^rc[am]\.[0-9a-f]{64}$/.test(params.token)) fail("auth");
     const body = JSON.stringify({action,...params});
@@ -1338,6 +1357,20 @@ function createTeamRemote(git, endpoint = TEAM_URL, fetcher = fetch) {
     // Membership is checked with each authenticated read and write.
     return true;
   }
+  async function requestCode(email) {
+    await rpc("requestCode",{email:mailbox(email)});
+  }
+  async function verifyCode(email,code,token) {
+    if (!isMemberToken(token)) fail("auth");
+    if (typeof code !== "string" || !/^\d{8}$/.test(code)) fail("expired");
+    const result = await rpc("verifyCode",{email:mailbox(email),code,token});
+    if (result.role !== "editor" || !result.active) fail("expired");
+    return snapshot(result);
+  }
+  async function logout(token) {
+    if (!isMemberToken(token)) fail("auth");
+    await rpc("logout",{token});
+  }
   async function read(token = "") {
     if (isMemberToken(token)) {
       const result = await rpc("read",{token});
@@ -1362,13 +1395,12 @@ function createTeamRemote(git, endpoint = TEAM_URL, fetcher = fetch) {
   async function manage(token,action,params = {},version) {
     if (!token || isMemberToken(token) || !["list","add","remove"].includes(action)) fail("owner");
     const fields = {};
-    if (action !== "list") {
+    if (action === "remove") {
       if (!validId(params.id)) fail("invalid");
       fields.id = params.id;
     }
     if (action === "add") {
-      if (typeof params.name !== "string" || !params.name.trim() || params.name.length > 24) fail("invalid");
-      fields.name = params.name.trim();
+      fields.email = mailbox(params.email);
       if (!(await rpc("read")).active) {
         const latest = await git.read(token);
         if (!validSha(version) || latest.sha !== version) fail("conflict");
@@ -1377,11 +1409,11 @@ function createTeamRemote(git, endpoint = TEAM_URL, fetcher = fetch) {
       }
     }
     const result = await ownerCall(token,action,fields);
-    if (!Array.isArray(result.members) || !result.members.every(m => validId(m?.id) && typeof m.name === "string"))
+    if (!Array.isArray(result.members) || !result.members.every(m => validId(m?.id) && typeof m.email === "string"))
       fail("invalid");
     return {active:result.active,members:result.members};
   }
-  return {verify,read,write,manage};
+  return {verify,read,write,manage,requestCode,verifyCode,logout};
 }
 </script>
 <script id="device-auth">
@@ -1430,29 +1462,48 @@ function createDeviceAuth(indexedDB, crypto) {
 function setupTeamUI(api) {
   const el = id => document.getElementById(id);
   const dialog = el("teamDialog"), button = el("memberBtn"), form = el("teamForm");
-  const labels = {owner:"管理成员", editor:"我的权限", viewer:"申请编辑"};
+  const labels = {owner:"管理成员", editor:"我的权限", viewer:"成员登录"};
   const status = el("teamStatus"), error = el("teamError");
-  let role, session = 0, busy = false, code = "";
+  const email = el("teamEmail"), code = el("teamCode"), resend = el("teamResend");
+  let role, session = 0, busy = false, sentTo = "", retryAt = 0, timer;
 
+  function refreshResend() {
+    const left = Math.ceil((retryAt - Date.now()) / 1000);
+    resend.disabled = busy || !sentTo || left > 0;
+    resend.textContent = left > 0 ? left + " 秒后重发" : "重新发送";
+    if (left <= 0) clearInterval(timer);
+  }
   function lock(value) {
     busy = value;
     for (const field of dialog.querySelectorAll("input,button:not([data-close])")) field.disabled = value;
+    code.disabled = busy || !sentTo;
+    refreshResend();
+  }
+  function loginStep(address = "") {
+    clearInterval(timer);
+    sentTo = email.value = address;
+    code.value = "";
+    email.readOnly = !!address;
+    el("teamSwitch").hidden = el("teamVerifier").hidden = !address;
+    el("teamSubmit").textContent = address ? "登录并自动同步" : "发送验证码";
+    retryAt = address ? Date.now() + 60000 : 0;
+    if (address) timer = setInterval(refreshResend,1000);
+    lock(false);
   }
   function clear() {
     // Ignore delayed replies from a closed dialog or a different role.
     ++session;
-    lock(false);
+    loginStep();
     form.reset();
     el("teamList").replaceChildren();
     form.hidden = el("teamListHead").hidden = el("teamRetry").hidden = el("teamEmpty").hidden = true;
-    code = el("teamCode").textContent = status.textContent = error.textContent = "";
-    error.hidden = el("teamCodeBox").hidden = true;
-    el("teamGenerate").hidden = false;
+    status.textContent = error.textContent = "";
+    error.hidden = true;
   }
   function update() {
     const next = api.enabled() ? api.role() : null;
     if (role === next) return;
-    const approved = role === "viewer" && next === "editor";
+    const approved = role === "viewer" && (next === "editor" || next === "owner");
     role = next;
     button.hidden = !role;
     el("memberLabel").textContent = el("teamTitle").textContent = labels[role] || "";
@@ -1461,6 +1512,11 @@ function setupTeamUI(api) {
     el("teamOwner").hidden = role !== "owner";
     el("teamViewer").hidden = role !== "viewer";
     el("teamEditor").hidden = role !== "editor";
+    if (dialog.open && approved && role === "owner") {
+      status.textContent = "已使用管理员账号登录，可以管理成员。";
+      el("teamRetry").textContent = "查看成员名单";
+      el("teamRetry").hidden = false;
+    }
   }
   async function run(expected, message, request, done) {
     if (busy || !dialog.open || role !== expected || !api.enabled() || api.role() !== expected) return;
@@ -1478,7 +1534,10 @@ function setupTeamUI(api) {
       status.textContent = "";
       error.textContent = cause.message;
       error.hidden = false;
-      if (role === "owner" && form.hidden) el("teamRetry").hidden = false;
+      if (role === "owner" && form.hidden) {
+        el("teamRetry").textContent = "重新加载成员";
+        el("teamRetry").hidden = false;
+      }
     } finally {
       if (ticket === session) lock(false);
     }
@@ -1487,26 +1546,28 @@ function setupTeamUI(api) {
   function showMembers({members,active}) {
     const list = el("teamList");
     list.replaceChildren();
-    el("teamHint").textContent = active ? "成员备注仅管理员可见。" :
-      "首次添加后，日历将使用工作账号的团队云端保存排期。成员备注仅管理员可见。";
+    el("teamHint").textContent = (active ? "" : "首次添加时，现有排期会迁移到工作账号的团队云端。") +
+      "成员邮箱仅管理员可见。移除成员后，该邮箱在所有浏览器上的编辑权限都会失效。";
     el("teamListHead").textContent = "已授权成员 · " + members.length;
     form.hidden = el("teamListHead").hidden = false;
     el("teamEmpty").hidden = members.length > 0;
     el("teamRetry").hidden = true;
-    for (const {id,name,addedAt} of members) {
+    for (const {id,email,name,addedAt} of members) {
       const row = document.createElement("li"), member = document.createElement("div");
       const detail = document.createElement("small"), remove = document.createElement("button");
       const added = new Date(addedAt);
-      member.textContent = name;
-      detail.textContent = "识别码尾号 " + id.slice(-8) +
-        (addedAt && Number.isFinite(added.getTime()) ? " · " + added.toLocaleDateString("zh-CN") + " 添加" : "");
+      const label = email || name || "旧版成员";
+      member.textContent = label;
+      const date = addedAt && Number.isFinite(added.getTime()) ?
+        added.toLocaleString("zh-CN",{dateStyle:"medium", timeStyle:"short"}) + " 添加" : "";
+      detail.textContent = [email ? "" : "旧版授权", date].filter(Boolean).join(" · ");
       member.append(detail);
       remove.type = "button";
       remove.className = "text-btn";
       remove.textContent = "移除";
-      remove.setAttribute("aria-label", "移除 " + name + " 的编辑权限");
+      remove.setAttribute("aria-label", "移除 " + label + " 的编辑权限");
       remove.onclick = () => {
-        if (!confirm("移除「" + name + "」的编辑权限？该浏览器将只能查看排期。")) return;
+        if (!confirm("确认移除「" + label + "」？" + (email ? "所有浏览器上的编辑权限都会失效。" : "旧版授权将失效。"))) return;
         run("owner", "正在移除成员…", () => api.remove(id), showMembers);
       };
       row.append(member,remove);
@@ -1515,35 +1576,52 @@ function setupTeamUI(api) {
   }
   const load = () => run("owner", "正在加载成员…", () => api.list(), showMembers);
   el("teamRetry").onclick = load;
+  function addressOf(input) {
+    const value = input.value.trim().toLowerCase();
+    if (value.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw new Error("请输入完整的工作邮箱。");
+    return value;
+  }
   form.onsubmit = event => {
     event.preventDefault();
     if (form.hidden) return;
-    const name = el("teamName").value.trim();
-    const id = el("teamId").value.replace(/[\s-]/g, "").toLowerCase();
-    run("owner", "正在添加成员…", () => {
-      if (!name || name.length > 24) throw new Error("请输入 1 至 24 个字符的成员备注。");
-      if (!/^[0-9a-f]{32}$/.test(id)) throw new Error("请粘贴完整的 32 位识别码。");
-      return api.add(id,name);
-    }, data => {
+    return run("owner", "正在添加成员…", () => api.add(addressOf(el("teamAddEmail"))), data => {
       showMembers(data);
       form.reset();
-      status.textContent = "已添加成员。请对方在原浏览器中刷新日历。";
+      status.textContent = "已添加成员。对方可从 Conol 打开原链接，使用工作邮箱登录。";
     });
   };
-  el("teamGenerate").onclick = () => run("viewer", "正在生成识别码…", () => api.code(), id => {
-    code = id;
-    el("teamCode").textContent = code.match(/.{8}/g).join("-");
-    el("teamGenerate").hidden = true;
-    el("teamCodeBox").hidden = false;
-  });
-  el("teamCopy").onclick = () => run("viewer", "", async () => {
-    try { await navigator.clipboard.writeText(code); }
-    catch { throw new Error("请选中上方的识别码，手动复制。"); }
-  }, () => { status.textContent = "识别码已复制，请私发给管理员。"; });
-  el("teamCheck").onclick = () => run("viewer", "正在检查授权…", () => api.check(), approved => {
-    update();
-    if (role === "viewer") status.textContent = approved ? "已获编辑权限。" : "本浏览器尚未获授权，请联系管理员核对识别码。";
-  });
+  function sendCode() {
+    if (Date.now() < retryAt) return;
+    return run("viewer", "正在发送验证码…", async () => {
+      const address = sentTo || addressOf(email);
+      await api.requestCode(address);
+      return address;
+    }, address => {
+      loginStep(address);
+      code.focus();
+    });
+  }
+  resend.onclick = () => { if (sentTo) return sendCode(); };
+  el("teamSwitch").onclick = () => {
+    if (busy) return;
+    clear();
+    email.focus();
+  };
+  el("teamViewer").onsubmit = event => {
+    event.preventDefault();
+    if (!sentTo) return sendCode();
+    return run("viewer", "正在登录…", async () => {
+      const digits = code.value.trim();
+      if (!/^[0-9]{8}$/.test(digits)) throw new Error("请输入 8 位数字验证码。");
+      if (!await api.verifyCode(sentTo,digits)) throw new Error("登录失败，请检查验证码后重试。");
+    }, () => {
+      update();
+      if (role === "viewer") {
+        loginStep();
+        status.textContent = "已验证邮箱，正在连接日历。";
+      }
+    });
+  };
   el("teamLogin").onclick = async () => {
     dialog.close();
     try { await api.ownerLogin(); }
@@ -1558,6 +1636,7 @@ function setupTeamUI(api) {
     dialog.showModal();
     dialog.scrollTop = 0;
     if (role === "owner") load();
+    if (role === "viewer") email.focus();
   };
   update();
   return update;
@@ -1614,6 +1693,17 @@ function createCloudSaver(remote, callbacks, delay = 450) {
     get busy() { return writing || !!pending; },
     get error() { return failure; },
     get sha() { return version; },
+    requestCode(email) { return remote.requestCode(email); },
+    async verifyCode(email,code,value,current = () => true) {
+      const snapshot = await remote.verifyCode(email,code,value);
+      if (!current()) return null;
+      if (!snapshot?.sha) throw new Error("暂时无法验证云端版本。");
+      token = value;
+      return snapshot;
+    },
+    async logout() {
+      if (this.role === "editor") await remote.logout(token);
+    },
     async connect(value, current = () => true) {
       await remote.verify(value);
       if (!current()) return null;
@@ -1772,7 +1862,7 @@ function replaceMarks(map, copy) {
 }
 let lastSnapshot = null;
 let refreshTeamUI, adminLoginOpen = false, managing = false;
-const PENDING_KEY = "rcal-pending-team-v1", MEMBER_KEY = "rcal-member-v1";
+const MEMBER_KEY = "rcal-member-v1";
 
 const canAuthorize = cloudEnabled && window.self === window.top;
 const CACHE_KEY = "rcal-cloud-v1", REMEMBER_KEY = "rcal-auto-editor-v1", BACKUP_KEY = "rcal-previous-local-v1";
@@ -1884,11 +1974,13 @@ function renderCloud() {
   $("cloudConnect").disabled = !!busy;
   const trusted = canAuthorize && isGrant(read(REMEMBER_KEY));
   $("cloudEditor").hidden = !saver.connected && !trusted;
-  showMessage($("deviceStatus"), !saver.connected ? "" : trusted
+  showMessage($("deviceStatus"), !saver.connected ? "" : saver.role === "editor"
+    ? (trusted ? "已在本机登录。换浏览器时，用同一工作邮箱验证即可。" : "本次登录仅在当前页面有效。")
+    : trusted
     ? "已信任此浏览器。从 Conol 打开原链接会自动连接。断开后将清除此浏览器的自动授权。"
     : "当前页面已连接。要在下次打开时自动连接，请重新授权并勾选「信任此浏览器」。");
   $("cloudLogout").disabled = !!busy;
-  $("cloudLogout").textContent = saver.role === "editor" ? "退出本机编辑" : "断开自动同步";
+  $("cloudLogout").textContent = saver.role === "editor" ? "退出登录" : "断开自动同步";
   $("cloudDraftPanel").hidden = !canEdit() || !(draft || dirty);
   $("draftDetails").textContent = draft || dirty ? calendarSummary(draft?.calendar || data) : "";
   $("draftRestore").hidden = !draft || !canEdit();
@@ -1897,7 +1989,7 @@ function renderCloud() {
   $("cloudSend").disabled = !!busy || unsaved;
   $("cloudSend").textContent = saver.error ? "检查并重试" : "同步当前排期";
   $("saveHint").textContent = canEdit() ? "导入后先保存为本机草稿。已发布和整周划掉的标记仅在本机显示。" :
-    "当前为只读。可从固定链接申请编辑权限。";
+    "当前为只读。已添加的成员可使用工作邮箱登录。";
   applyEditAccess();
   refreshTeamUI?.();
 }
@@ -1941,7 +2033,8 @@ async function trustBrowser(value, current) {
   const previous = read(REMEMBER_KEY);
   const id = "device:" + crypto.randomUUID();
   await deviceAuth.save(id, value);
-  if (!current() || read(REMEMBER_KEY) !== previous || !write(REMEMBER_KEY, id)) {
+  if (!current() || read(REMEMBER_KEY) !== previous ||
+      (isMemberToken(value) && !write(MEMBER_KEY,id)) || !write(REMEMBER_KEY, id)) {
     await deviceAuth.remove(id);
     return false;
   }
@@ -1949,20 +2042,26 @@ async function trustBrowser(value, current) {
   activeGrant = id;
   return true;
 }
-$("cloudLogout").onclick = () => {
+async function signOutEditor() {
   if (!saver || cloudBusy()) return;
-  if (saver.role === "editor" && !confirm("退出后需重新申请本机权限。确认退出编辑？")) return;
+  const member = saver.role === "editor";
+  if (member && !confirm("退出本机登录？下次可以用工作邮箱重新验证。其他浏览器不受影响。")) return;
+  // Remove local access immediately, even if the remote session cannot be reached.
+  const logout = member ? saver.logout() : null;
   forgetEditor();
   if (local && !unsaved) showRemote(latest);
   updateSaved();
   toast("已退出编辑，当前只能查看排期");
-};
+  try { await logout; }
+  catch (error) {
+    if (error.code !== "auth") toast("已清除本机登录，暂时无法确认云端是否退出。");
+  }
+}
+$("cloudLogout").onclick = signOutEditor;
 function resumeEditor() {
   const grant = read(REMEMBER_KEY);
   if (!canAuthorize || shared || saver.connected) return false;
-  if (isGrant(grant) || grant === "1") return connectEditor("",false,grant);
-  const pending = read(PENDING_KEY);
-  return isGrant(pending) && connectEditor("",false,pending,true);
+  return (isGrant(grant) || grant === "1") && connectEditor("",false,grant);
 }
 function scheduleReconnect() {
   clearTimeout(reconnectTimer);
@@ -1972,11 +2071,12 @@ function scheduleReconnect() {
     if (!document.hidden) resumeEditor();
   }, [3000, 10000, 30000][reconnectCount++]);
 }
-async function connectEditor(value, remember, grant = null, pairing = false) {
-  if (!canAuthorize || cloudBusy() || shared || saver.connected) return false;
+async function connectEditor(value, remember, grant = null, login = null) {
+  if (!canAuthorize || shared || saver.connected || verifying || publishing || managing ||
+      saver.busy || (reading && !login)) return false;
   const epoch = ++authEpoch, pageId = loadId;
   const current = () => epoch === authEpoch && pageId === loadId && !shared &&
-    (!grant || (pairing ? read(PENDING_KEY) === grant && !read(REMEMBER_KEY) : read(REMEMBER_KEY) === grant));
+    (!grant || read(REMEMBER_KEY) === grant);
   verifying = true;
   restoring = !!grant;
   cloudError = recoveryMessage = "";
@@ -1999,18 +2099,11 @@ async function connectEditor(value, remember, grant = null, pairing = false) {
       }
       value = saved.password;
     }
-    if (pairing && !isMemberToken(value)) throw new Error("本机识别码无效。");
-    if (!grant && isMemberToken(value)) throw new Error("请使用管理员的工作账号。");
-    const result = await saver.connect(value, current);
+    if (!grant && !login && isMemberToken(value)) throw new Error("请使用管理员的工作账号。");
+    const result = login
+      ? await saver.verifyCode(login.email,login.code,value,current)
+      : await saver.connect(value,current);
     if (!result || !current()) return false;
-    if (pairing) {
-      if (!write(MEMBER_KEY,grant) || !write(REMEMBER_KEY,grant)) {
-        saver.disconnect();
-        recoveryMessage = "无法保存本机授权，请允许此站点存储数据。";
-        return false;
-      }
-      try { localStorage.removeItem(PENDING_KEY); } catch {}
-    }
     activeGrant = grant;
     cacheRemote(result);
     reconnectCount = 0;
@@ -2034,16 +2127,17 @@ async function connectEditor(value, remember, grant = null, pairing = false) {
     queuedBase = null;
     if (!grant && !local && !localDraft() && !cloudChanged && !recoveryMessage) {
       $("cloudDialog").close();
-      toast(remember ? "已信任此浏览器，下次打开自动同步" : "工作账号已连接，当前页面会自动同步");
+      toast(login ? "已登录，修改后会自动同步" :
+        remember ? "已信任此浏览器，下次打开自动同步" : "工作账号已连接，当前页面会自动同步");
     }
     return true;
   } catch (error) {
     if (!current()) return false;
-    if (pairing && error.code === "auth") return false;
+    if (login) throw error;
     if (!grant) cloudError = error.message;
     else if (error.code === "auth") {
       forgetEditor(grant);
-      recoveryMessage = isMemberToken(value) ? "本浏览器已无编辑权限。需要编辑时请重新申请。" :
+      recoveryMessage = isMemberToken(value) ? "登录已过期或权限已被移除。请使用工作邮箱重新登录。" :
         "工作账号授权已失效，请重新连接。未同步的修改保留在本机。";
     } else {
       recoveryMessage = "自动连接暂时失败，请检查网络后重试。";
@@ -3428,7 +3522,7 @@ function updateDate() {
 }
 async function refreshWhenVisible() {
   updateDate();
-  if (canAuthorize && !shared && !saver.connected && (isGrant(read(REMEMBER_KEY)) || isGrant(read(PENDING_KEY)))) {
+  if (canAuthorize && !shared && !saver.connected && isGrant(read(REMEMBER_KEY))) {
     if (cloudBusy() || await resumeEditor()) return;
   }
   if (saver && !local && !shared && !document.querySelector("dialog[open]") &&
@@ -3446,22 +3540,13 @@ window.addEventListener("beforeunload", e => {
   e.preventDefault();
   e.returnValue = true;
 });
-async function pairingCode() {
-  if (!canAuthorize || shared || saver.connected || read(REMEMBER_KEY)) throw new Error("请先检查当前浏览器的登录状态。");
-  if (!deviceAuth) throw new Error("请使用支持本机存储的独立浏览器打开日历。");
-  let id = read(PENDING_KEY), token;
-  if (isGrant(id)) token = await deviceAuth.load(id).catch(() => null);
-  if (!isMemberToken(token)) {
-    const previous = id;
-    id = "device:" + crypto.randomUUID();
-    token = "rcm." + teamHex(crypto.getRandomValues(new Uint8Array(32)));
-    await deviceAuth.save(id,token);
-    if (read(PENDING_KEY) !== previous || read(REMEMBER_KEY) || !write(PENDING_KEY,id)) {
-      await deviceAuth.remove(id);
-      throw new Error("未能保存识别码，请重新生成。");
-    }
-  }
-  return memberId(token);
+async function loginMember(email,code) {
+  if (!canAuthorize || shared || saver.connected || verifying) throw new Error("请先检查当前登录状态。");
+  if (!deviceAuth) throw new Error("请在支持本机存储的浏览器中登录。");
+  const token = "rcm." + teamHex(crypto.getRandomValues(new Uint8Array(32)));
+  const authorized = await connectEditor(token,true,null,{email,code});
+  if (!authorized) throw new Error("登录已中断，请重新验证。");
+  return true;
 }
 async function manageMembers(action,params) {
   if (shared || !canAuthorize || saver.role !== "owner") throw new Error("请使用管理员浏览器。");
@@ -3476,19 +3561,18 @@ refreshTeamUI = setupTeamUI({
   role:() => saver?.role || "viewer",
   enabled:() => canAuthorize && !shared && !(restoring && isGrant(read(REMEMBER_KEY))),
   list:() => manageMembers("list"),
-  add:(id,name) => manageMembers("add",{id,name}),
+  add:email => manageMembers("add",{email}),
   remove:id => manageMembers("remove",{id}),
-  code:pairingCode,
-  async check() {
-    if (cloudBusy()) throw new Error("正在连接，请稍后再检查。");
-    const approved = await resumeEditor();
-    if (!approved && recoveryMessage) throw new Error(recoveryMessage);
-    return approved;
+  requestCode(email) {
+    if (!canAuthorize || shared || saver.connected || verifying) throw new Error("请先检查当前登录状态。");
+    if (!deviceAuth) throw new Error("请在支持本机存储的浏览器中登录。");
+    return saver.requestCode(email);
   },
+  verifyCode:loginMember,
   ownerLogin() { adminLoginOpen = true; viewCloud(); },
   signOut() {
     if (cloudBusy()) throw new Error("正在同步，请稍后重试。");
-    $("cloudLogout").click();
+    return signOutEditor();
   }
 });
 setInterval(() => {

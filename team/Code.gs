@@ -1,4 +1,4 @@
-// Google Apps Script V8. The only outbound request reads a public owner digest.
+// Google Apps Script V8. UrlFetchApp reads the public owner digest. MailApp sends requested sign-in codes.
 const OWNER_URL = 'https://raw.githubusercontent.com/lan9-conol/reddit-calendar/calendar-data/team-owner.json?t=';
 const SECRET = /(?:github_pat_|gh[pousr]_|rc[am]\.[0-9a-f]{64})/i;
 const CHUNK = 8000;
@@ -35,27 +35,30 @@ function doPost(e) {
     check_(typeof body === 'string' && body.length <= 1050000);
     let q;
     try { q = JSON.parse(body); } catch (_) { check_(false); }
-    check_(record_(q) && ['read','write','list','add','remove'].includes(q.action));
+    check_(record_(q) && ['read','write','list','add','remove','requestCode','verifyCode','logout'].includes(q.action));
     const store = PropertiesService.getScriptProperties();
-    let role = null, memberId = null;
-    if (q.action !== 'read' || q.token !== undefined) {
+    let role = null, session = null;
+    if (q.action === 'requestCode') {
+      check_(q.token === undefined);
+    } else if (q.action === 'verifyCode') {
+      check_(typeof q.token === 'string' && /^rcm\.[a-f0-9]{64}$/.test(q.token), 'auth');
+      session = digest_(q.token);
+    } else if (q.action !== 'read' || q.token !== undefined) {
       check_(typeof q.token === 'string' && /^rc[am]\.[a-f0-9]{64}$/.test(q.token), 'auth');
-      const digest = digest_(q.token);
       if (q.token.startsWith('rca.')) {
-        verifyOwner_(store, digest);
+        verifyOwner_(store, digest_(q.token));
         role = 'owner';
       } else {
         role = 'editor';
-        memberId = digest.slice(0,32);
+        session = digest_(q.token);
       }
     }
-    // Authorization and revision checks use the same snapshot as the update.
+    // Authorization, code consumption and revision checks share one snapshot.
     const lock = LockService.getScriptLock();
     check_(lock.tryLock(10000), 'network');
     try {
       const state = state_(store);
-      if (memberId) check_(state.members.some(m => equal_(m.id, memberId)), 'auth');
-      const result = dispatch_(store, state, q, role);
+      const result = dispatch_(store, state, q, role, session);
       return output_({ok:true, ...result});
     } finally { lock.releaseLock(); }
   } catch (error) {
@@ -75,16 +78,100 @@ function verifyOwner_(store, digest) {
   check_(equal_(digest, owner.digest), 'owner');
   store.setProperty('owner', JSON.stringify({digest, ts:now}));
 }
-function dispatch_(store, state, q, role) {
-  if (q.action === 'read') {
-    const result = {active:!!state.file};
-    if (role) result.role = role;
-    if (state.file) {
-      result.sha = state.file.sha;
-      result.calendar = load_(store, state.file);
-    }
-    return result;
+function email_(input) {
+  check_(typeof input === 'string' && input.length <= 254 && !/[\r\n]/.test(input));
+  const email = input.trim().toLowerCase();
+  check_(/^[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(email));
+  check_(email.indexOf('@') <= 64 && !SECRET.test(email));
+  return email;
+}
+function auth_(store, id) {
+  return JSON.parse(store.getProperty('auth:' + id) || '{"sessions":[]}');
+}
+function saveAuth_(store, id, auth) {
+  store.setProperty('auth:' + id, JSON.stringify(auth));
+}
+// Only current email grants count. A legacy device ID never proves a session.
+function findSession_(store, state, session) {
+  const props = store.getProperties();
+  for (const m of state.members) {
+    const saved = props['auth:' + m.id];
+    if (!m.email || !saved) continue;
+    const auth = JSON.parse(saved);
+    if (auth.sessions.some(s => equal_(s, session))) return {id:m.id, auth};
   }
+  return null;
+}
+function requestCode_(store, state, q) {
+  const email = email_(q.email);
+  const now = Date.now(), result = {active:!!state.file};
+  // Keep the rolling limits across removal and re-addition. Unknown recipients
+  // and throttled requests get exactly the same response as a successful send.
+  const sends = JSON.parse(store.getProperty('sends') || '[]').filter(row => now - row[1] < 86400000);
+  check_(sends.length < 80, 'rate');
+  const key = digest_(email).slice(0,16);
+  const recent = sends.filter(row => row[0] === key);
+  const member = state.members.find(m => m.email === email);
+  if (!member || !state.file || recent.length >= 10 || recent.some(row => now - row[1] < 60000)) return result;
+  const auth = auth_(store, member.id);
+  const code = String(parseInt(digest_(Utilities.getUuid()).slice(0,12),16) % 100000000).padStart(8,'0');
+  const salt = Utilities.getUuid();
+  auth.otp = {salt, hash:digest_(salt + code), expires:now + 600000, attempts:5};
+  sends.push([key,now]);
+  store.setProperty('sends',JSON.stringify(sends));
+  saveAuth_(store,member.id,auth);
+  try {
+    MailApp.sendEmail({
+      to:member.email, subject:'Reddit 发帖日历登录验证码',
+      body:'Reddit 发帖日历专用验证码为 ' + code + '，10 分钟内有效，仅可使用一次。请勿转发或告诉他人。'
+    });
+  } catch (_) {
+    delete auth.otp;
+    saveAuth_(store,member.id,auth);
+    check_(false,'network');
+  }
+  return result;
+}
+function verifyCode_(store, state, q, session) {
+  const email = email_(q.email);
+  const member = state.members.find(m => m.email === email);
+  check_(state.file && member && typeof q.code === 'string' && /^\d{8}$/.test(q.code),'expired');
+  const auth = auth_(store, member.id), otp = auth.otp;
+  check_(otp && otp.expires > Date.now() && otp.attempts > 0,'expired');
+  if (!equal_(otp.hash,digest_(otp.salt + q.code))) {
+    if (--otp.attempts === 0) delete auth.otp;
+    saveAuth_(store,member.id,auth);
+    check_(false,'expired');
+  }
+  check_(!findSession_(store,state,session),'auth');
+  const result = read_(store,state,'editor');
+  // Consume the challenge and grant a browser session with a single write.
+  auth.sessions = auth.sessions.slice(-7).concat(session);
+  delete auth.otp;
+  saveAuth_(store,member.id,auth);
+  return result;
+}
+function read_(store, state, role) {
+  const result = {active:!!state.file};
+  if (role) result.role = role;
+  if (state.file) {
+    result.sha = state.file.sha;
+    result.calendar = load_(store, state.file);
+  }
+  return result;
+}
+function dispatch_(store, state, q, role, session) {
+  if (q.action === 'requestCode') return requestCode_(store,state,q);
+  if (q.action === 'verifyCode') return verifyCode_(store,state,q,session);
+  const login = session && findSession_(store,state,session);
+  if (session) check_(login,'auth');
+  if (q.action === 'logout') {
+    check_(login,'auth');
+    login.auth.sessions = login.auth.sessions.filter(s => !equal_(s,session));
+    saveAuth_(store,login.id,login.auth);
+    return {active:!!state.file};
+  }
+  if (q.action === 'read') return read_(store,state,role);
   if (q.action === 'write') {
     check_(state.file, 'missing');
     check_(q.sha === state.file.sha, 'conflict');
@@ -95,21 +182,25 @@ function dispatch_(store, state, q, role) {
     return {active:true, sha, calendar:q.calendar};
   }
   check_(role === 'owner', 'owner');
-  if (q.action !== 'list') {
+  if (q.action === 'remove') {
     check_(typeof q.id === 'string' && /^[0-9a-f]{32}$/.test(q.id));
     const i = state.members.findIndex(m => m.id === q.id);
-    if (q.action === 'remove') {
-      check_(i !== -1, 'missing');
-      state.members.splice(i,1);
-    } else {
-      check_(i === -1, 'duplicate');
-      check_(typeof q.name === 'string' && q.name.trim() && q.name.length <= 60 && !SECRET.test(q.name));
-      state.members.push({id:q.id, name:q.name.trim(), addedAt:new Date().toISOString()});
-    }
-    if (!state.file && q.action === 'add') save_(store, state, q.sha, q.calendar);
-    else commit_(store, state);
+    check_(i !== -1, 'missing');
+    state.members.splice(i,1);
+    commit_(store, state);
+    store.deleteProperty('auth:' + q.id);
+  } else if (q.action === 'add') {
+    fields_(q,'action token email sha calendar');
+    const email = email_(q.email);
+    check_(!state.members.some(m => m.email === email),'duplicate');
+    const id = Utilities.getUuid().replace(/-/g,'').toLowerCase();
+    check_(!state.members.some(m => m.id === id) && !store.getProperty('auth:' + id),'network');
+    state.members.push({id,email,addedAt:new Date().toISOString()});
+    if (!state.file) save_(store,state,q.sha,q.calendar);
+    else commit_(store,state);
   }
-  return {members:state.members, active:!!state.file};
+  const members = state.members.map(m => ({id:m.id,email:m.email || '',addedAt:m.addedAt}));
+  return {members,active:!!state.file};
 }
 // A single property publishes the new file pointer and grants together.
 function commit_(store, state) {
