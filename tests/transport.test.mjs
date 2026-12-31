@@ -24,6 +24,31 @@ const encode = raw => Buffer.from(raw).toString("base64");
 const blob = { sha, encoding: "base64", content: encode(textContent).replace(/.{60}/g, "$&\n") };
 const http = (status, headers) => new Response("sensitive details " + token, { status, headers });
 
+test("首次在数据分支创建管理员校验摘要，同一摘要不重写，换凭据时核对版本", async () => {
+  const calls = [];
+  let file;
+  const remote = createRemote(async (location, options) => {
+    const endpoint = new URL(location);
+    calls.push([endpoint.origin + endpoint.pathname, options.method, options.headers.Authorization]);
+    if (options.method === "GET") return file ? Response.json(file) : http(404);
+    const body = JSON.parse(options.body);
+    file = {sha, content:body.content.replace(/.{60}/g, "$&\n")};
+    calls.at(-1).push(body);
+    return Response.json({content:file});
+  });
+  await assert.rejects(remote.proveOwner(token,"bad"), {code:"invalid"});
+  for (const value of ["1","1","2"]) await remote.proveOwner(token,value.repeat(64));
+  assert.deepEqual(calls.map(row=>row[1]),["GET","PUT","GET","GET","PUT"]);
+  assert.ok(calls.every(row=>row[0] === repo + "/contents/team-owner.json" && row[2] === "Bearer " + token));
+  for (const [i, value] of [[1,"1"],[4,"2"]]) {
+    const body = calls[i][3];
+    assert.equal(body.branch,"calendar-data");
+    assert.equal(body.sha,i === 1 ? undefined : sha);
+    assert.deepEqual(JSON.parse(atob(body.content)),{digest:value.repeat(64)});
+    assert.ok(!JSON.stringify(body).includes(token));
+  }
+});
+
 test("未授权用户从指定数据分支读取，不发凭证，不使用过期缓存", async () => {
   const calls = [];
   const remote = createRemote(async (location, options) => {
